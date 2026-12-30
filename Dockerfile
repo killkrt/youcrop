@@ -9,7 +9,7 @@ COPY vite.config.ts ./
 COPY src ./src
 RUN npm run build
 
-# Standalone yt-dlp build: needs no Python and can update itself in place (yt-dlp -U).
+# Standalone yt-dlp build: needs no Python and can update itself.
 FROM node:26-alpine AS yt-dlp
 ARG YTDLP_VERSION=2026.12.12
 WORKDIR /download
@@ -28,9 +28,9 @@ RUN set -eu; \
 FROM node:26-alpine
 # tini forwards stop signals and reaps the processes left by yt-dlp and ffmpeg.
 RUN apk add --no-cache ffmpeg tini
-RUN mkdir -p /data /opt/yt-dlp && chown node:node /data /opt/yt-dlp
-# The folder and the file belong to the app's user, so yt-dlp can replace itself.
-COPY --from=yt-dlp --chown=node:node /download/yt-dlp /opt/yt-dlp/yt-dlp
+RUN mkdir /data && chown node:node /data
+# The fallback for when updates fail: the app's user can run it, not change it.
+COPY --from=yt-dlp /download/yt-dlp /opt/yt-dlp/yt-dlp
 
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -40,10 +40,12 @@ COPY src/server ./src/server
 COPY --from=web /app/dist/web ./dist/web
 
 ENV NODE_ENV=production \
-    PATH=/opt/yt-dlp:$PATH \
     HOST=0.0.0.0 \
     PORT=3000 \
-    DATA_DIR=/data
+    DATA_DIR=/data \
+    COOKIES_FILE=/config/cookies.txt \
+    YTDLP_PATH=/opt/yt-dlp/yt-dlp \
+    YTDLP_UPDATE=nightly
 USER node
 EXPOSE 3000
 VOLUME /data

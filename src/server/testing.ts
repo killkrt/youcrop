@@ -34,6 +34,7 @@ export async function testApp(options: Partial<AppOptions> = {}): Promise<Fastif
     ytDlpPath: '/nonexistent/yt-dlp',
     ffmpegPath: 'ffmpeg',
     ffprobePath: 'ffprobe',
+    cookiesFile: null,
     downloader: fakeDownloader(),
     ...options,
   });

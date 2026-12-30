@@ -2,6 +2,7 @@ import { access, constants, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildApp } from './app.ts';
 import { readConfig } from './config.ts';
+import { updateYtDlp } from './yt-dlp-update.ts';
 import { ytDlpDownloader } from './yt-dlp.ts';
 
 const config = readConfig(process.env);
@@ -15,13 +16,20 @@ try {
   process.exit(1);
 }
 
+// Before anything can use it: yt-dlp must not change under a running download.
+const ytDlpPath =
+  config.ytDlpUpdate === null
+    ? config.ytDlpPath
+    : await updateYtDlp({ ...config, channel: config.ytDlpUpdate });
+
 const app = buildApp({
   webDir: join(import.meta.dirname, '../../dist/web'),
   dataDir: config.dataDir,
-  ytDlpPath: config.ytDlpPath,
+  ytDlpPath,
   ffmpegPath: config.ffmpegPath,
   ffprobePath: config.ffprobePath,
-  downloader: ytDlpDownloader(config),
+  cookiesFile: config.cookiesFile,
+  downloader: ytDlpDownloader({ ...config, ytDlpPath }),
 });
 
 // Stop the running jobs too, or their programs would go on without the server.

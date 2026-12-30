@@ -1,4 +1,4 @@
-import { access, readFile, writeFile } from 'node:fs/promises';
+import { access, chmod, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import type { Project } from '../shared/project.ts';
@@ -8,12 +8,14 @@ import { ytDlpDownloader } from './yt-dlp.ts';
 const link = 'https://videos.example/watch/1';
 
 /** The app on a fake yt-dlp that runs `script`. */
-async function appWith(script: string) {
+async function appWith(script: string, options: { cookiesFile?: string; dataDir?: string } = {}) {
+  const { cookiesFile = null, dataDir = await tempDir() } = options;
   const downloader = ytDlpDownloader({
     ytDlpPath: await fakeProgram(script),
     ffmpegPath: 'ffmpeg',
+    cookiesFile,
   });
-  return testApp({ downloader });
+  return testApp({ downloader, cookiesFile, dataDir });
 }
 
 /** The app on a fake yt-dlp that answers a lookup with `info`. */
@@ -92,7 +94,7 @@ test('the reason yt-dlp gives is shown without its technical parts', async () =>
 });
 
 test('a missing yt-dlp is reported as such', async () => {
-  const downloader = ytDlpDownloader({ ytDlpPath: '/nonexistent/yt-dlp', ffmpegPath: 'ffmpeg' });
+  const downloader = ytDlpDownloader({ ytDlpPath: '/nonexistent/yt-dlp', ffmpegPath: 'ffmpeg', cookiesFile: null });
 
   const response = await lookUp(await testApp({ downloader }));
 
@@ -173,4 +175,100 @@ test('stopping the server stops yt-dlp and the programs it started', async () =>
   await app.close();
 
   await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow('ESRCH'));
+});
+
+const cookies = `# Netscape HTTP Cookie File
+.videos.example\tTRUE\t/\tTRUE\t0\tsession\tmade-up-secret
+`;
+
+/** A cookies file that, like the one mounted in the container, cannot be written. */
+async function cookiesFileWith(content: string): Promise<string> {
+  const path = join(await tempDir(), 'cookies.txt');
+  await writeFile(path, content);
+  await chmod(path, 0o444);
+  return path;
+}
+
+/** Shell lines that find the cookies file yt-dlp was told to use, if any. */
+const findCookies = `
+  for arg; do [ "$previous" = --cookies ] && cookies="$arg"; previous="$arg"; done`;
+
+test('yt-dlp works on a private copy of the cookies file, gone when it ends', async () => {
+  const seen = await tempDir();
+  const dataDir = await tempDir();
+  const cookiesFile = await cookiesFileWith(cookies);
+  // yt-dlp writes the file again when it ends.
+  const app = await appWith(
+    `${findCookies}
+    cp "$cookies" '${seen}/content'
+    ls -l "$cookies" | cut -c1-10 > '${seen}/mode'
+    echo rewritten > "$cookies" || exit 1
+    echo '{"_type":"video","title":"Clip","formats":[{"ext":"mp4"}]}'`,
+    { cookiesFile, dataDir },
+  );
+
+  expect((await lookUp(app)).statusCode).toBe(200);
+
+  expect(await readFile(join(seen, 'content'), 'utf8')).toBe(cookies);
+  expect(await readFile(join(seen, 'mode'), 'utf8')).toBe('-rw-------\n');
+  expect(await readFile(cookiesFile, 'utf8')).toBe(cookies);
+  expect(await readdir(join(dataDir, '.youcrop-tmp'))).toEqual([]);
+});
+
+test.each([
+  ['there is none', async () => undefined],
+  ['its place is taken by an empty device', async () => '/dev/null'],
+  ['the configured path is empty', async () => join(await tempDir(), 'missing.txt')],
+  ['it is not a cookies file', () => cookiesFileWith('{"session":"made-up-secret"}')],
+])('yt-dlp runs without cookies when %s', async (_case, cookiesFile) => {
+  const app = await appWith(
+    `case " $* " in *" --cookies "*) exit 1;; esac
+    echo '{"_type":"video","title":"Clip","formats":[{"ext":"mp4"}]}'`,
+    { cookiesFile: await cookiesFile() },
+  );
+
+  expect((await lookUp(app)).statusCode).toBe(200);
+});
+
+const hint = 'Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/x';
+const noCookies =
+  'To download it, give youcrop a cookies file: set YOUCROP_COOKIES as explained in docs/cookies.md';
+
+test.each([
+  ['proof of not being a bot', `Sign in to confirm you’re not a bot. ${hint}`, `The site asks for a sign-in, to check that you are not a bot. ${noCookies}`],
+  ['an age check', `Sign in to confirm your age. This video may be inappropriate for some users. ${hint}`, `The site asks for a sign-in, to check your age. ${noCookies}`],
+  ['an account', `This video is only available for registered users. ${hint}`, `The site asks for a sign-in. ${noCookies}`],
+])('a site that wants %s points to the cookies file', async (_case, error, message) => {
+  const app = await appWith(`echo 'ERROR: [youtube] abc123: ${error}' >&2; exit 1`);
+
+  expect((await lookUp(app)).json()).toMatchObject({ message });
+});
+
+test.each([
+  ['has been loaded', cookies, 'The site asks for a sign-in, to check your age. The cookies file did not help: its cookies may have expired, so export them again as explained in docs/cookies.md'],
+  ['cannot be used', 'not cookies', 'The site asks for a sign-in, to check your age. The cookies file cannot be used: see docs/cookies.md for what it must look like'],
+])('a sign-in asked when the cookies file %s says so', async (_case, content, message) => {
+  const app = await appWith(
+    `echo 'ERROR: [youtube] abc123: Sign in to confirm your age. ${hint}' >&2; exit 1`,
+    { cookiesFile: await cookiesFileWith(content) },
+  );
+
+  expect((await lookUp(app)).json()).toMatchObject({ message });
+});
+
+test('a cookie that yt-dlp complains about is neither shown nor logged', async () => {
+  const log = (['log', 'info', 'warn', 'error'] as const).map((level) =>
+    vi.spyOn(console, level).mockImplementation(() => {}),
+  );
+  const app = await appWith(
+    `echo "WARNING: skipping cookie file entry due to invalid length 1: 'made-up-secret'" >&2
+    exit 1`,
+    { cookiesFile: await cookiesFileWith(cookies) },
+  );
+
+  const response = await lookUp(app);
+
+  expect(response.statusCode).toBe(422);
+  expect(response.body).not.toContain('made-up-secret');
+  expect(JSON.stringify(log.map((spy) => spy.mock.calls))).not.toContain('made-up-secret');
 });

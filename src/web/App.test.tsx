@@ -9,7 +9,7 @@ function serverAnswers(status: ServerStatus) {
 }
 
 test('the page shows the app name and the status of the server', async () => {
-  serverAnswers({ ytDlpVersion: '2026.12.12', ffmpegVersion: '8.1.2' });
+  serverAnswers({ ytDlpVersion: '2026.12.12', ffmpegVersion: '8.1.2', cookies: 'none' });
 
   render(<App />);
 
@@ -20,12 +20,24 @@ test('the page shows the app name and the status of the server', async () => {
 });
 
 test('the page says which program is missing on the server', async () => {
-  serverAnswers({ ytDlpVersion: null, ffmpegVersion: '8.1.2' });
+  serverAnswers({ ytDlpVersion: null, ffmpegVersion: '8.1.2', cookies: 'none' });
 
   render(<App />);
 
   expect(await screen.findByText('yt-dlp not found')).toBeVisible();
   expect(screen.getByText('ffmpeg 8.1.2')).toBeVisible();
+});
+
+test.each([
+  ['none', 'No cookies file'],
+  ['loaded', 'Cookies file loaded'],
+  ['unusable', 'Cookies file cannot be used'],
+] as const)('the page tells about the cookies file: %s', async (cookies, text) => {
+  serverAnswers({ ytDlpVersion: '2026.12.12', ffmpegVersion: '8.1.2', cookies });
+
+  render(<App />);
+
+  expect(await screen.findByText(text)).toBeVisible();
 });
 
 test.each([
