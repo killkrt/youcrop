@@ -80,6 +80,10 @@ test('a video Export is one MP4 with only the Segments', async () => {
     id: expect.any(String),
     type: 'video',
     createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/),
+    segments: [
+      { start: 5, end: 15 },
+      { start: 30, end: 45 },
+    ],
     state: { status: 'running', progress: null },
   });
   const made = await exportEnds(app, id);

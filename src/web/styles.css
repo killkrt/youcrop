@@ -646,6 +646,7 @@ progress:indeterminate::-webkit-progress-bar {
 }
 
 .exports li {
+  gap: 0.5rem;
   padding-top: 0.75rem;
   border-top: 1px solid var(--border);
   font-size: 0.9rem;
@@ -655,8 +656,10 @@ progress:indeterminate::-webkit-progress-bar {
   margin-top: 0.75rem;
 }
 
+/* The buttons go together on the line below. */
 .exports li > :first-child {
-  flex: 1 1 14rem;
+  flex: 1 0 100%;
+  box-sizing: border-box;
   min-width: 0;
 }
 
@@ -666,6 +669,24 @@ progress:indeterminate::-webkit-progress-bar {
 
 .exports li p {
   color: var(--muted);
+}
+
+.export-player {
+  flex: 1 0 100%;
+}
+
+.export-player video,
+.export-player audio,
+.export-player img {
+  display: block;
+  max-width: 100%;
+  max-height: 26rem;
+  margin: 0 auto;
+  border-radius: var(--radius-control);
+}
+
+.export-player audio {
+  width: 100%;
 }
 
 .confirm {

@@ -1,19 +1,21 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, test } from 'vitest';
-import type { Export, ExportState, NewExport } from '../shared/exports.ts';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { Export, ExportSettings, ExportState, NewExport } from '../shared/exports.ts';
 import type { Media } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
 import { App } from './App.tsx';
-import { failure, fakeServer, projectWith, sampleMedia } from './testing.ts';
+import { failure, fakePlaying, fakeServer, projectWith, sampleMedia } from './testing.ts';
 
 beforeEach(() => window.history.replaceState(null, '', '/projects/p1'));
+afterEach(() => void vi.restoreAllMocks());
 
 const exportWith = (
   id: string,
   state: ExportState,
-  kind: Omit<NewExport, 'segments'> = { type: 'video' },
-): Export => ({ id, ...kind, createdAt: '2026-12-30T10:00:00.000Z', state });
+  kind: ExportSettings = { type: 'video' },
+  segments: Segment[] = [{ start: 10, end: 20 }],
+): Export => ({ id, ...kind, createdAt: '2026-12-30T10:00:00.000Z', segments, state });
 
 const ready: ExportState = { status: 'ready', duration: 12.345, size: 3_400_000 };
 
@@ -279,4 +281,97 @@ test('an Export is deleted only after a confirmation', async () => {
     'href',
     '/api/projects/p1/exports/e1/file',
   );
+});
+
+test('an Export gives back its Segments, type and size, and Undo the Segments of before', async () => {
+  const saved: unknown[] = [];
+  const old = [
+    { start: 0, end: 5 },
+    { start: 30, end: 40 },
+  ];
+  const server = await openProject(
+    [exportWith('e1', ready, { type: 'gif', gifSize: 'large' }, old)],
+    {
+      answers: {
+        'PUT /api/projects/p1/segments': (body: unknown) => {
+          saved.push(body);
+          return body;
+        },
+      },
+    },
+  );
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+
+  expect(screen.getByLabelText('Export as')).toHaveDisplayValue('GIF');
+  expect(screen.getByLabelText('Size')).toHaveDisplayValue(/^Large/);
+  await waitFor(() => expect(saved).toEqual([{ segments: old }]));
+  expect(screen.getByRole('button', { name: 'In use' })).toBeDisabled();
+  await click('Export');
+  await waitFor(() =>
+    expect(server.created).toEqual([{ type: 'gif', gifSize: 'large', segments: old }]),
+  );
+
+  await click('Undo');
+  await waitFor(() => expect(saved.at(-1)).toEqual({ segments: [{ start: 10, end: 20 }] }));
+});
+
+test('an Export with other settings can be restored even when the Segments are the same', async () => {
+  await openProject([exportWith('e2', ready, { type: 'audio' }), exportWith('e1', ready)]);
+  await waitFor(() => expect(listed()).toHaveLength(2));
+  expect(within(listed()[1]!).getByRole('button', { name: 'In use' })).toBeDisabled();
+
+  await userEvent.click(within(listed()[0]!).getByRole('button', { name: 'Restore' }));
+
+  expect(screen.getByLabelText('Export as')).toHaveDisplayValue('Audio (MP3)');
+  expect(within(listed()[0]!).getByRole('button', { name: 'In use' })).toBeDisabled();
+  expect(within(listed()[1]!).getByRole('button', { name: 'Restore' })).toBeEnabled();
+});
+
+test('a finished Export can be played on the page, one at a time', async () => {
+  await openProject([
+    exportWith('e3', { status: 'waiting' }),
+    exportWith('e2', ready, { type: 'gif', gifSize: 'small' }),
+    exportWith('e1', ready),
+  ]);
+  await waitFor(() => expect(listed()).toHaveLength(3));
+  const play = (index: number) =>
+    userEvent.click(within(listed()[index]!).getByRole('button', { name: 'Play' }));
+  expect(within(listed()[0]!).queryByRole('button', { name: 'Play' })).not.toBeInTheDocument();
+
+  await play(2);
+  expect(screen.getByLabelText('Export player')).toHaveAttribute(
+    'src',
+    '/api/projects/p1/exports/e1/file',
+  );
+  expect(screen.getByLabelText('Export player')).toHaveFocus();
+
+  await play(1);
+  expect(screen.queryByLabelText('Export player')).not.toBeInTheDocument();
+  expect(screen.getByAltText('The exported GIF')).toHaveAttribute(
+    'src',
+    '/api/projects/p1/exports/e2/file',
+  );
+
+  await click('Close');
+  expect(screen.queryByAltText('The exported GIF')).not.toBeInTheDocument();
+});
+
+test('an Export and the Source never play together, and Space is for the one with the focus', async () => {
+  fakePlaying();
+  await openProject([exportWith('e1', ready)]);
+  const source = screen.getByLabelText<HTMLVideoElement>('Source player');
+  await userEvent.keyboard(' ');
+  expect(source.paused).toBe(false);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Play' }));
+  const player = screen.getByLabelText<HTMLVideoElement>('Export player');
+  await player.play();
+  expect(source.paused).toBe(true);
+
+  await userEvent.keyboard(' ');
+  expect(source.paused).toBe(true);
+
+  await source.play();
+  expect(player.paused).toBe(true);
 });

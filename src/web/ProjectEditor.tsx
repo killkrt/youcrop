@@ -7,6 +7,7 @@ import {
   deleteSegment,
   type EdgeMove,
   moveEdge,
+  replaceSegments,
   type Segment,
   type SegmentEdit,
 } from '../shared/segments.ts';
@@ -128,7 +129,15 @@ export function ProjectEditor({ project, media }: { project: Project; media: Med
         onMoveEdge={onMoveEdge}
       />
       <div className="columns">
-        <Exports projectId={project.id} media={media} segments={segments} />
+        <Exports
+          projectId={project.id}
+          media={media}
+          playback={playback}
+          segments={segments}
+          onRestoreSegments={(restored) => {
+            setRefusal(change(() => replaceSegments(restored, frameCount(media))));
+          }}
+        />
         <ShortcutList shortcuts={shortcuts} />
       </div>
     </>

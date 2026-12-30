@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import type { ExportType, GifSize, NewExport } from '../shared/exports.ts';
+import type { ExportSettings, ExportType, GifSize, NewExport } from '../shared/exports.ts';
 import { timeOf } from '../shared/frames.ts';
 import { gifWidth, guessGifBytes, LONG_GIF_SECONDS } from '../shared/gif.ts';
 import type { Media } from '../shared/project.ts';
@@ -17,16 +16,21 @@ export const TYPE_NAMES: Record<ExportType, string> = {
 
 const SIZE_NAMES: Record<GifSize, string> = { small: 'Small', medium: 'Medium', large: 'Large' };
 
+/** What is chosen in the form. The size stays chosen while the type is not GIF. */
+export type FormSettings = Required<ExportSettings>;
+
 export interface NewExportFormProps {
   media: Media;
+  settings: FormSettings;
+  onSettings(settings: FormSettings): void;
   segments: readonly Segment[];
   onExport(newExport: NewExport): Promise<void>;
 }
 
 /** Where the user chooses what to make from the Segments. */
-export function NewExportForm({ media, segments, onExport }: NewExportFormProps) {
-  const [type, setType] = useState<ExportType>('video');
-  const [gifSize, setGifSize] = useState<GifSize>('medium');
+export function NewExportForm(props: NewExportFormProps) {
+  const { media, settings, onSettings, segments, onExport } = props;
+  const { type, gifSize } = settings;
 
   const frames = sum(segments.map(({ start, end }) => end - start));
   const seconds = timeOf(media, frames);
@@ -37,7 +41,10 @@ export function NewExportForm({ media, segments, onExport }: NewExportFormProps)
       <div className="export-form">
         <label className="inline-field">
           Export as{' '}
-          <select value={type} onChange={(event) => setType(event.target.value as ExportType)}>
+          <select
+            value={type}
+            onChange={(event) => onSettings({ ...settings, type: event.target.value as ExportType })}
+          >
             {Object.entries(TYPE_NAMES).map(([value, name]) => (
               <option key={value} value={value}>
                 {name}
@@ -50,7 +57,7 @@ export function NewExportForm({ media, segments, onExport }: NewExportFormProps)
             Size{' '}
             <select
               value={gifSize}
-              onChange={(event) => setGifSize(event.target.value as GifSize)}
+              onChange={(event) => onSettings({ ...settings, gifSize: event.target.value as GifSize })}
             >
               {Object.entries(SIZE_NAMES).map(([value, name]) => (
                 <option key={value} value={value}>

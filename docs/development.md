@@ -104,11 +104,14 @@ The table `shortcuts` in `ProjectEditor.tsx` holds every shortcut of the page: a
 
 - They are silent while a field has the focus. Enter in a time field leaves the field, unless the time is refused.
 - Space on a focused button only presses the button.
+- The player of an Export has the focus as soon as it opens, and keeps Space and the arrows for itself (`data-own-keys`).
 - A focused menu keeps the keys that choose from it: Space, the arrows and the letters its options begin with. After such a letter it keeps every letter for one second, so a name can be typed whole.
 
 ## Exports
 
 - An Export keeps its own copy of the Segments, sent by the page when the user asks for it. Later changes do not touch it, and a retry uses the same ones.
+- "Restore" puts the Segments, the type and the GIF size of an Export back on the page, in place of the ones there. It is one `change`, so Undo brings back the Segments of before. The button says "In use" while the page already matches that Export.
+- "Play" shows the finished file itself, under its line in the list (`src/web/ExportPlayer.tsx`). It is not a Preview, which plays the Source. One Export is open at a time, and it never plays together with the Source.
 - `src/server/export-jobs.ts` runs the jobs and `src/server/cut.ts` calls ffmpeg. A new type of Export needs an `ExportFormat` in `src/server/formats.ts`, its name in `ExportType` and in the schema of `src/server/exports.ts`, and its place in the page (`src/web/NewExportForm.tsx`).
 - A video has one picture for each frame of the Segments: the one the player shows in the middle of that frame. A Source with a variable frame rate therefore gives an Export with a steady one, the Source's average.
 - ffmpeg runs several times: Segments close to each other are cut together into a piece, pictures and sound apart, and a last run joins the pieces. Long gaps are jumped over, not decoded.

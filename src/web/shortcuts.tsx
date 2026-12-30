@@ -119,10 +119,15 @@ function matches(event: KeyboardEvent, combo: string): boolean {
   );
 }
 
+/** What a browser's own player acts on. */
+const PLAYER_KEYS = [' ', 'ArrowLeft', 'ArrowRight'];
+
 /** Whether what has the focus needs the key for itself. */
 function hasOwnUse({ target, key }: KeyboardEvent): boolean {
   if (!(target instanceof Element)) return false;
   if (target.closest('input, textarea, [contenteditable]') !== null) return true;
+  // A player other than the one of the Source.
+  if (PLAYER_KEYS.includes(key) && target.closest('[data-own-keys]') !== null) return true;
   return key === ' ' && target.closest('button, summary') !== null;
 }
 
