@@ -51,6 +51,10 @@ progress {
   gap: 0.5rem 0.75rem;
 }
 
+.controls + .controls {
+  margin-top: 0.5rem;
+}
+
 /* Digits of the same width: a running time does not shake. */
 .time {
   font-variant-numeric: tabular-nums;

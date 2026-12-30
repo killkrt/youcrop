@@ -39,6 +39,25 @@ export function addSegment(
   );
 }
 
+/**
+ * Removes a range from the Segments: from the middle of one, which splits it,
+ * or from every Segment it reaches. The rest of the range has no effect.
+ */
+export function carve(segments: readonly Segment[], range: FrameRange): SegmentEdit {
+  const reached = segments.some(
+    ({ start, end }) => Math.max(start, range.start) < Math.min(end, range.end),
+  );
+  if (!reached) return { refused: 'There is no Segment in the marked range' };
+  return {
+    segments: segments.flatMap(({ start, end }) =>
+      [
+        { start, end: Math.min(end, range.start) },
+        { start: Math.max(start, range.end), end },
+      ].filter((rest) => rest.start < rest.end),
+    ),
+  };
+}
+
 /** Deletes the Segment at a position in the time order. */
 export function deleteSegment(segments: readonly Segment[], index: number): SegmentEdit {
   return { segments: segments.toSpliced(index, 1) };
@@ -102,4 +121,55 @@ export function checkSegments(segments: readonly Segment[], frameCount: number):
 function checked(segments: readonly Segment[], frameCount: number): SegmentEdit {
   const refused = checkSegments(segments, frameCount);
   return refused === null ? { segments } : { refused };
+}
+
+/** The Segments now, and the ones that undo and redo go to. Pure as well. */
+export interface History {
+  segments: readonly Segment[];
+  canUndo: boolean;
+  canRedo: boolean;
+  /** The Segments after each change, from the oldest; `position` is where we are. */
+  states: readonly (readonly Segment[])[];
+  position: number;
+}
+
+export function startHistory(segments: readonly Segment[]): History {
+  return historyAt([segments], 0);
+}
+
+/**
+ * Adds the outcome of a change. What was undone before it is lost. When the
+ * Segments are still the same there was no change, and the history stays as is.
+ */
+export function record(history: History, segments: readonly Segment[]): History {
+  if (sameSegments(history.segments, segments)) return history;
+  const { states, position } = history;
+  return historyAt([...states.slice(0, position + 1), segments], position + 1);
+}
+
+/** Before the last change. With nothing to undo, the same history. */
+export function undo(history: History): History {
+  return history.canUndo ? historyAt(history.states, history.position - 1) : history;
+}
+
+/** After the change that was undone last. With nothing to redo, the same history. */
+export function redo(history: History): History {
+  return history.canRedo ? historyAt(history.states, history.position + 1) : history;
+}
+
+function historyAt(states: History['states'], position: number): History {
+  return {
+    segments: states[position]!,
+    canUndo: position > 0,
+    canRedo: position < states.length - 1,
+    states,
+    position,
+  };
+}
+
+function sameSegments(some: readonly Segment[], others: readonly Segment[]): boolean {
+  return (
+    some.length === others.length &&
+    some.every(({ start, end }, i) => start === others[i]?.start && end === others[i]?.end)
+  );
 }
