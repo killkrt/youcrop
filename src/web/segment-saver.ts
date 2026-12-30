@@ -63,11 +63,13 @@ export class SegmentSaver {
       this.#sending = segments;
       try {
         await saveSegments(this.#projectId, segments);
-        if (this.#unsaved === segments) this.#allSaved();
+        if (this.#unsaved === segments) this.#nothingLeft();
         this.#setError(null);
       } catch (reason) {
         // A newer change may do better.
         if (this.#unsaved !== segments) continue;
+        // The Project was deleted: there is nowhere left to save to.
+        if (reason instanceof ServerError && reason.statusCode === 404) this.#nothingLeft();
         this.#setError(messageOf(reason));
         // The server's own answer will not change; a lost connection may come back.
         if (!(reason instanceof ServerError)) this.#retry = setTimeout(this.saveNow, RETRY_MS);
@@ -78,7 +80,7 @@ export class SegmentSaver {
     }
   }
 
-  #allSaved(): void {
+  #nothingLeft(): void {
     this.#unsaved = null;
     window.removeEventListener('pagehide', this.#onPageHide);
     window.removeEventListener('beforeunload', this.#onBeforeUnload);

@@ -260,3 +260,15 @@ test('going home and back after a failed save keeps the unsaved change', async (
   await click('Save again');
   await waitFor(() => expect(server.segments).toEqual([]));
 });
+
+test('changes to a Project deleted in the meantime do not hold the user back', async () => {
+  const { server } = await openProject([{ start: 0, end: 5 }]);
+  server.save = async () => failure(404, 'This Project does not exist');
+
+  await click('Delete Segment 1');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('This Project does not exist');
+  const leaving = new Event('beforeunload', { cancelable: true });
+  fireEvent(window, leaving);
+  expect(leaving.defaultPrevented).toBe(false);
+});

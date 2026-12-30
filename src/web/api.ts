@@ -6,7 +6,14 @@ import type { ServerStatus } from '../shared/status.ts';
 const SAVE_TIMEOUT_MS = 15_000;
 
 /** The server answered, with an error. The message is written for the user. */
-export class ServerError extends Error {}
+export class ServerError extends Error {
+  readonly statusCode: number;
+
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
 
 export function fetchStatus(): Promise<ServerStatus> {
   return request('GET', '/api/status');
@@ -84,5 +91,5 @@ async function request<T>(
   // Something in front of the server may answer without its JSON.
   const { message } = await response.json().catch(() => ({}));
   if (typeof message !== 'string') throw new Error(`The server answered ${response.status}`);
-  throw new ServerError(message);
+  throw new ServerError(response.status, message);
 }
