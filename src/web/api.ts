@@ -1,8 +1,19 @@
 import type { LinkAnswer, ListedProject, NewProject, Project } from '../shared/project.ts';
+import type { Segment, SegmentList } from '../shared/segments.ts';
 import type { ServerStatus } from '../shared/status.ts';
 
+/** After this long without an answer, a save counts as failed. */
+const SAVE_TIMEOUT_MS = 15_000;
+
 /** The server answered, with an error. The message is written for the user. */
-export class ServerError extends Error {}
+export class ServerError extends Error {
+  readonly statusCode: number;
+
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
 
 export function fetchStatus(): Promise<ServerStatus> {
   return request('GET', '/api/status');
@@ -32,6 +43,16 @@ export function retryDownload(id: string): Promise<Project> {
   return request('POST', `${projectUrl(id)}/download`);
 }
 
+/** Goes through even if the page is left meanwhile. */
+export function saveSegments(id: string, segments: readonly Segment[]): Promise<SegmentList> {
+  const list: SegmentList = { segments };
+  return request('PUT', `${projectUrl(id)}/segments`, list, {
+    // Browsers refuse to keep more than 64 KiB alive, over all requests.
+    keepalive: segments.length < 500,
+    signal: AbortSignal.timeout(SAVE_TIMEOUT_MS),
+  });
+}
+
 /** Address of the Source copy, for the player. */
 export function sourceUrl(id: string): string {
   return `${projectUrl(id)}/source`;
@@ -50,8 +71,14 @@ function projectUrl(id: string): string {
   return `/api/projects/${encodeURIComponent(id)}`;
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+async function request<T>(
+  method: string,
+  url: string,
+  body?: unknown,
+  options: RequestInit = {},
+): Promise<T> {
   const response = await fetch(url, {
+    ...options,
     method,
     ...(body !== undefined && {
       headers: { 'content-type': 'application/json' },
@@ -64,5 +91,5 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   // Something in front of the server may answer without its JSON.
   const { message } = await response.json().catch(() => ({}));
   if (typeof message !== 'string') throw new Error(`The server answered ${response.status}`);
-  throw new ServerError(message);
+  throw new ServerError(response.status, message);
 }

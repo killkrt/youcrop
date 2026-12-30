@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Media, Quality } from '../shared/project.ts';
+import type { Segment } from '../shared/segments.ts';
 import { HttpError } from './http-error.ts';
 import type { WorkDirs } from './work-dirs.ts';
 
@@ -18,6 +19,8 @@ export interface StoredProject {
     /** Why the last download failed, or null. */
     error: string | null;
   };
+  /** In time order. */
+  segments: readonly Segment[];
 }
 
 const DATA_FILE = 'project.json';
@@ -41,6 +44,7 @@ export class ProjectStore {
       title: video.title,
       createdAt: new Date().toISOString(),
       source: { link: video.link, quality: video.quality, media: null, error: null },
+      segments: [],
     };
     await mkdir(this.folder(project.id), { recursive: true });
     await this.#write(project);
@@ -50,7 +54,9 @@ export class ProjectStore {
   /** Throws a 404 when there is no such Project. */
   async read(id: string): Promise<StoredProject> {
     try {
-      return JSON.parse(await readFile(join(this.folder(id), DATA_FILE), 'utf8'));
+      const project = JSON.parse(await readFile(join(this.folder(id), DATA_FILE), 'utf8'));
+      // Projects saved by the first versions have no Segments.
+      return { ...project, segments: project.segments ?? [] };
     } catch (error) {
       if (isMissing(error)) throw notFound();
       throw error;

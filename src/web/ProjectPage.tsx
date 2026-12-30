@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Project } from '../shared/project.ts';
 import { fetchProject, messageOf, retryDownload, ServerError } from './api.ts';
-import { Player } from './Player.tsx';
+import { ProjectEditor } from './ProjectEditor.tsx';
+import { segmentSaver } from './segment-saver.ts';
 import { SourceDownload } from './SourceDownload.tsx';
 
 const REFRESH_MS = 1000;
@@ -25,7 +26,7 @@ export function ProjectPage({ id }: { id: string }) {
 
 function SourceView({ project, onRetry }: { project: Project; onRetry(): Promise<void> }) {
   const { copy } = project.source;
-  if (copy.status === 'ready') return <Player projectId={project.id} />;
+  if (copy.status === 'ready') return <ProjectEditor project={project} media={copy.media} />;
   return <SourceDownload copy={copy} onRetry={onRetry} />;
 }
 
@@ -42,9 +43,14 @@ function useProject(id: string) {
     const read = async () => {
       let again = true;
       try {
+        // Back on this page with a change on its way: let it arrive first. If it
+        // could not be saved, the page still has it, and the server does not.
+        const saver = segmentSaver(id);
+        await saver.settled();
+        const { unsaved } = saver;
         const project = await fetchProject(id);
         if (!current) return;
-        setProject(project);
+        setProject(unsaved === null ? project : { ...project, segments: unsaved });
         setError(null);
       } catch (reason) {
         if (!current) return;
