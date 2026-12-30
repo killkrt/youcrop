@@ -14,6 +14,7 @@ import { Exports } from './Exports.tsx';
 import { MarkControls } from './MarkControls.tsx';
 import { Playback } from './playback.ts';
 import { Player } from './Player.tsx';
+import { PreviewControls } from './PreviewControls.tsx';
 import { SegmentsList } from './SegmentsList.tsx';
 import { type Shortcut, ShortcutList, useShortcuts } from './shortcuts.tsx';
 import { StepControls } from './StepControls.tsx';
@@ -74,6 +75,7 @@ export function ProjectEditor({ project, media }: { project: Project; media: Med
   return (
     <>
       <Player projectId={project.id} playback={playback} />
+      <PreviewControls playback={playback} segments={segments} />
       <Timeline
         media={media}
         playback={playback}

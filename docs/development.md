@@ -88,6 +88,7 @@ Packages used only by the page go in `devDependencies`: Vite bundles them, and t
 - `use-edge-drag.ts` drags the edges of the Segments. It calls `change` once, when the pointer is released. A drag that ends in any other way, or whose Segments change in the meantime (an undo), leaves no trace.
 - Every `change` can be undone. The history is in `use-segments.ts`, lives as long as the Project page is open, and follows the rules in `segments.ts`. Undoing and redoing save like any other change.
 - A Carve removes the marked range from every Segment it reaches, so one range can shorten two Segments and remove those between them.
+- `preview.ts` plays the Preview by seeking over what is outside the Segments. It acts only while the player plays, and leaves a Segment about two repaints early, so that the first frame outside is not seen. A player that goes on drawing frames outside while a seek waits for the Source (WebKit does) is made black and silent until it gets there. It follows every change of the Segments at once.
 
 ## Keyboard shortcuts
 

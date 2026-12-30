@@ -24,7 +24,12 @@ export class Playback {
 
   /** The frame on screen now, or the one that is about to be. */
   get frame(): number {
-    return this.#next ?? frameAt(this.#grid, this.#video?.currentTime ?? 0);
+    return this.frameIn(0);
+  }
+
+  /** The frame that will be on screen after playing for some more seconds. */
+  frameIn(seconds: number): number {
+    return this.#next ?? frameAt(this.#grid, (this.#video?.currentTime ?? 0) + seconds);
   }
 
   /**
@@ -35,7 +40,10 @@ export class Playback {
   seek(frame: number): void {
     if (this.#video === null) return;
     if (this.#video.seeking) this.#next = frame;
-    else this.#video.currentTime = frameMiddle(this.#grid, frame);
+    else {
+      this.#next = null;
+      this.#video.currentTime = frameMiddle(this.#grid, frame);
+    }
     this.#notify();
   }
 
@@ -61,6 +69,23 @@ export class Playback {
     this.#listeners.add(listener);
     return () => void this.#listeners.delete(listener);
   };
+
+  /**
+   * Calls back with every frame the player draws. While a seek waits for the
+   * Source, WebKit's player goes on drawing at the old place, and only this
+   * tells: `frame` is already the one being sought.
+   */
+  onDraw(listener: (frame: number) => void): () => void {
+    const video = this.#video;
+    // Not in jsdom, where nothing is drawn.
+    if (!video?.requestVideoFrameCallback) return () => {};
+    const onFrame: VideoFrameRequestCallback = (_now, { mediaTime }) => {
+      request = video.requestVideoFrameCallback(onFrame);
+      listener(frameAt(this.#grid, mediaTime));
+    };
+    let request = video.requestVideoFrameCallback(onFrame);
+    return () => video.cancelVideoFrameCallback(request);
+  }
 
   /** The `ref` of the `<video>` element. */
   readonly attach = (video: HTMLVideoElement): (() => void) => {
