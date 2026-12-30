@@ -1,0 +1,8 @@
+# Allow-list: only what the image build needs.
+*
+!package.json
+!package-lock.json
+!vite.config.ts
+!src
+**/*.test.ts
+**/*.test.tsx
