@@ -97,11 +97,38 @@ The table `shortcuts` in `ProjectEditor.tsx` holds every shortcut of the page: a
 ## Exports
 
 - An Export keeps its own copy of the Segments, sent by the page when the user asks for it. Later changes do not touch it, and a retry uses the same ones.
-- `src/server/export-jobs.ts` runs the jobs and `src/server/cut.ts` calls ffmpeg. A new type of Export needs an `OutputFormat` there, its name in `ExportType`, and its place in the page (`src/web/Exports.tsx`).
-- The file has one picture for each frame of the Segments: the one the player shows in the middle of that frame. A Source with a variable frame rate therefore gives an Export with a steady one, the Source's average.
+- `src/server/export-jobs.ts` runs the jobs and `src/server/cut.ts` calls ffmpeg. A new type of Export needs an `OutputFormat` in `src/server/formats.ts`, its name in `ExportType` and in the schema of `src/server/exports.ts`, and its place in the page (`src/web/NewExportForm.tsx`).
+- A video has one picture for each frame of the Segments: the one the player shows in the middle of that frame. A Source with a variable frame rate therefore gives an Export with a steady one, the Source's average.
 - ffmpeg runs several times: Segments close to each other are cut together into a piece, pictures and sound apart, and a last run joins the pieces. Long gaps are jumped over, not decoded.
 - Sound is always stereo at 48 kHz. The comments in `cut.ts` name the ffmpeg 9.1 bugs it works around: try the tests again after an ffmpeg upgrade.
 - The tests in `exports.test.ts` use a video whose pictures show their own number and whose sound changes level at each frame, so they check exactly what is kept.
+
+| Type | File |
+| --- | --- |
+| Video | MP4: H.264 at the size of the Source, AAC at 192 kbit/s |
+| Audio | MP3 at 192 kbit/s. Refused when the Source has no sound |
+| GIF | 320 (small), 480 (medium) or 640 (large) pixels wide, no sound, plays forever |
+
+### MP3
+
+An MP3 encoder adds some silence before and after the sound. The file says how much, so ffmpeg and browsers play exactly the duration of the Segments. A player that ignores this plays up to about 50 ms more.
+
+### GIF
+
+- **Width**: a Source narrower than the chosen size keeps its own width. The sizes are in `src/shared/gif.ts`.
+- **Frame rate**: the GIF takes one frame every 1, 2, 3 and so on, whichever brings it nearest to 15 per second: 12 from a Source at 24, 12.5 from 25, 15 from 30 or 60. An even step keeps movement even. The count goes on across the joins, so a Segment of a single frame may have no picture in the GIF.
+- **Timing**: a GIF counts time in hundredths of a second. Each frame goes on the hundredth nearest to its exact time, so the total stays right at rates such as 29.97.
+- **Memory**: the 256 colours are chosen in a run of their own (`palettegen`), on 1000 frames at most, and used in the next one. Memory stays at about 150 MB for any duration. In a single run all the frames would wait in memory: 750 MB for one minute.
+- **Disk**: the temporary files take about half the size of the GIF, and go away with the job.
+- **Warning**: above 30 seconds the page shows a guess of the size, 0.4 bytes for each pixel of each frame. Only the pictures decide the real size. Measured on 30 seconds at 480 pixels:
+
+| Content | Real size | Guess |
+| --- | --- | --- |
+| Shaky film with grain | 25 MB | 15 MB |
+| Action film | 21 MB | 14 MB |
+| Interview | 12 MB | 19 MB |
+| Cartoon | 10 MB | 19 MB |
+| Recording of a screen | 1.6 MB | 23 MB |
 
 ## Jobs
 
@@ -120,7 +147,7 @@ A download and an Export are jobs (`src/server/jobs.ts`). A `Jobs` is a queue th
 | --- | --- |
 | `projects/<id>/project.json` | The Project's data |
 | `projects/<id>/source.mp4` | The Source copy, there only once its download has ended |
-| `projects/<id>/exports/<export id>.mp4` | A finished Export, there only once it is complete |
+| `projects/<id>/exports/<export id>.mp4`, `.mp3` or `.gif` | A finished Export, there only once it is complete |
 | `projects/<id>/thumbnail.jpg` | A frame of the Source copy, for the list of Projects; missing when it could not be made |
 | `.youcrop-yt-dlp/<channel>` | The updated yt-dlp program, kept for the next start. Safe to delete while the server is stopped |
 | `.youcrop-tmp/` | Partial downloads and other temporary files, emptied when the server starts |

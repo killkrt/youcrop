@@ -15,7 +15,13 @@ interface ExportParams extends ProjectParams {
 const body = {
   type: 'object',
   required: ['type', 'segments'],
-  properties: { type: { enum: ['video'] }, segments: segmentsSchema },
+  properties: {
+    type: { enum: ['video', 'audio', 'gif'] },
+    gifSize: { enum: ['small', 'medium', 'large'] },
+    segments: segmentsSchema,
+  },
+  if: { properties: { type: { const: 'gif' } } },
+  then: { required: ['gifSize'] },
 };
 
 export function exportRoutes(app: FastifyInstance, exportJobs: ExportJobs): void {

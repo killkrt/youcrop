@@ -1,6 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { vi } from 'vitest';
-import type { Project, SourceCopy } from '../shared/project.ts';
+import type { Media, Project, SourceCopy } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
 
 type Answer = unknown | ((body: unknown) => unknown);
@@ -36,11 +36,16 @@ export function projectWith(copy: SourceCopy, segments: Segment[] = []): Project
   };
 }
 
-/** A Source copy of 50 frames: each lasts 0.04 seconds. */
-export const readyCopy: SourceCopy = {
-  status: 'ready',
-  media: { duration: 2, frameRate: 25, width: 320, height: 180, hasAudio: true },
+/** 50 frames: each lasts 0.04 seconds. */
+export const sampleMedia: Media = {
+  duration: 2,
+  frameRate: 25,
+  width: 320,
+  height: 180,
+  hasAudio: true,
 };
+
+export const readyCopy: SourceCopy = { status: 'ready', media: sampleMedia };
 
 /** Brings the player to a time in seconds, as its own controls do. */
 export function movePlayhead(seconds: number): void {

@@ -116,7 +116,7 @@ export function ProjectEditor({ project, media }: { project: Project; media: Med
         }}
         onMoveEdge={onMoveEdge}
       />
-      <Exports projectId={project.id} segments={segments} />
+      <Exports projectId={project.id} media={media} segments={segments} />
       <ShortcutList shortcuts={shortcuts} />
     </>
   );
