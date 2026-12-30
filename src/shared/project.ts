@@ -1,3 +1,4 @@
+import type { ExportState } from './exports.ts';
 import type { Segment } from './segments.ts';
 
 /**
@@ -58,6 +59,11 @@ export type SourceCopy =
   /** By the user. */
   | { status: 'cancelled' }
   | { status: 'failed'; message: string };
+
+/** Whether a download or an Export still waits or runs: its state will change by itself. */
+export function isInProgress({ status }: SourceCopy | ExportState): boolean {
+  return status === 'waiting' || status === 'downloading' || status === 'running';
+}
 
 /** One of the answers of `GET /api/projects`, which has the newest first. */
 export interface ListedProject extends Project {
