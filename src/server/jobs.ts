@@ -37,10 +37,15 @@ export class Jobs {
     return this.#running.get(key);
   }
 
+  /** Stops the job with this key, if it is running, and waits until it has ended. */
+  async stop(key: string): Promise<void> {
+    const job = this.#running.get(key);
+    job?.stop.abort();
+    await job?.ended;
+  }
+
   /** Stops every job and waits until they have ended. */
   async stopAll(): Promise<void> {
-    const jobs = [...this.#running.values()];
-    for (const job of jobs) job.stop.abort();
-    await Promise.all(jobs.map((job) => job.ended));
+    await Promise.all([...this.#running.keys()].map((key) => this.stop(key)));
   }
 }

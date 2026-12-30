@@ -53,6 +53,7 @@ test('the qualities are the picture sizes that browsers can play, best first', a
     title: 'Surfing at dawn',
     qualities: [1440, 1080, 720],
     defaultQuality: 1080,
+    existingProjectId: null,
   });
 });
 

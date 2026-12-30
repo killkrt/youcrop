@@ -6,7 +6,7 @@ import type { Segment } from './segments.ts';
  */
 export type Quality = number | null;
 
-/** What a link leads to. Answer of `POST /api/links`. */
+/** What a link leads to. */
 export interface LinkedVideo {
   /** The site's own address for the video: the same for every link that leads to it. */
   link: string;
@@ -15,6 +15,12 @@ export interface LinkedVideo {
   qualities: Quality[];
   /** The best up to 1080p. */
   defaultQuality: Quality;
+}
+
+/** Answer of `POST /api/links`. */
+export interface LinkAnswer extends LinkedVideo {
+  /** The newest Project that has this video as its Source, or null. */
+  existingProjectId: string | null;
 }
 
 /** Answer of `GET /api/projects/:id`. */
@@ -44,6 +50,14 @@ export type SourceCopy =
     }
   | { status: 'ready'; media: Media }
   | { status: 'failed'; message: string };
+
+/** One of the answers of `GET /api/projects`, which has the newest first. */
+export interface ListedProject extends Project {
+  /** Bytes taken by everything in the Project's folder. */
+  diskSpace: number;
+  /** Whether `GET /api/projects/:id/thumbnail` has a picture: not before the Source copy is there. */
+  hasThumbnail: boolean;
+}
 
 /** Facts measured on a media file. */
 export interface Media {

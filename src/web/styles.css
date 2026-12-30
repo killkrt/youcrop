@@ -104,3 +104,32 @@ progress {
 .segments button {
   margin-left: 1rem;
 }
+
+.projects {
+  list-style: none;
+  padding: 0;
+}
+
+.projects li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-block: 0.75rem;
+}
+
+.projects a {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.thumbnail {
+  flex: none;
+  width: 10rem;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: black;
+}

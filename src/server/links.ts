@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
-import type { LinkedVideo } from '../shared/project.ts';
+import type { LinkAnswer, LinkedVideo } from '../shared/project.ts';
 import type { Downloader } from './downloader.ts';
 import { HttpError } from './http-error.ts';
+import type { ProjectStore } from './project-store.ts';
 import type { WorkDirs } from './work-dirs.ts';
 
 export const linkSchema = { type: 'string', maxLength: 4096 };
@@ -48,10 +49,20 @@ export class LinkLookup {
   }
 }
 
-export function linkRoutes(app: FastifyInstance, links: LinkLookup): void {
+export function linkRoutes(
+  app: FastifyInstance,
+  { links, projects }: { links: LinkLookup; projects: ProjectStore },
+): void {
   const body = { type: 'object', required: ['link'], properties: { link: linkSchema } };
 
-  app.post<{ Body: { link: string } }>('/api/links', { schema: { body } }, (request) =>
-    links.find(request.body.link),
+  app.post<{ Body: { link: string } }>(
+    '/api/links',
+    { schema: { body } },
+    async (request): Promise<LinkAnswer> => {
+      const video = await links.find(request.body.link);
+      // The site's own address: the same video can be reached by many links.
+      const existing = (await projects.list()).find(({ source }) => source.link === video.link);
+      return { ...video, existingProjectId: existing?.id ?? null };
+    },
   );
 }

@@ -32,7 +32,7 @@ export async function testApp(options: Partial<AppOptions> = {}): Promise<Fastif
     webDir: await tempDir(),
     dataDir: await tempDir(),
     ytDlpPath: '/nonexistent/yt-dlp',
-    ffmpegPath: '/nonexistent/ffmpeg',
+    ffmpegPath: 'ffmpeg',
     ffprobePath: 'ffprobe',
     downloader: fakeDownloader(),
     ...options,
