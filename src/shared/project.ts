@@ -1,8 +1,11 @@
+import type { ExportState } from './exports.ts';
 import type { Segment } from './segments.ts';
 
 /**
- * A picture size as sites name it: 1080 means "1080p", also for a vertical
- * video. Null means the video's only quality, whose size is not known.
+ * A picture size as sites name it: 1080 means "1080p". It is the height of the
+ * smallest 16:9 picture that the video fits in, so a wide 1920x804 is 1080 like
+ * a full 1920x1080; for a vertical video it is the width. Null means the
+ * video's only quality, whose size is not known.
  */
 export type Quality = number | null;
 
@@ -56,6 +59,11 @@ export type SourceCopy =
   /** By the user. */
   | { status: 'cancelled' }
   | { status: 'failed'; message: string };
+
+/** Whether a download or an Export still waits or runs: its state will change by itself. */
+export function isInProgress({ status }: SourceCopy | ExportState): boolean {
+  return status === 'waiting' || status === 'downloading' || status === 'running';
+}
 
 /** One of the answers of `GET /api/projects`, which has the newest first. */
 export interface ListedProject extends Project {

@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { extname, join, parse } from 'node:path';
 import type { ExportType, GifSize } from '../shared/exports.ts';
 import type { Media, Quality } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
+import { sum } from '../shared/sum.ts';
 import { HttpError } from './http-error.ts';
+import type { StoredEnd } from './stored-job.ts';
 import type { WorkDirs } from './work-dirs.ts';
 
 /** The content of a Project's data file. */
@@ -19,18 +21,14 @@ export interface StoredProject {
   exports: readonly StoredExport[];
 }
 
-export interface StoredSource {
+export interface StoredSource extends StoredEnd {
   link: string;
   quality: Quality;
   /** Facts about the Source copy, or null until there is one. */
   media: Media | null;
-  /** Why the last download failed, or null. */
-  error: string | null;
-  /** Whether the user cancelled the last download. */
-  cancelled?: boolean;
 }
 
-export interface StoredExport {
+export interface StoredExport extends StoredEnd {
   id: string;
   type: ExportType;
   /** Only a GIF has it. */
@@ -40,10 +38,6 @@ export interface StoredExport {
   segments: readonly Segment[];
   /** Facts about the finished file, or null until there is one. Its size is in bytes. */
   file: { name: string; duration: number; size: number } | null;
-  /** Why making it failed, or null. */
-  error: string | null;
-  /** Whether the user cancelled it. */
-  cancelled?: boolean;
 }
 
 const DATA_FILE = 'project.json';
@@ -115,7 +109,7 @@ export class ProjectStore {
         () => 0,
       ),
     );
-    const diskSpace = (await Promise.all(sizes)).reduce((total, size) => total + size, 0);
+    const diskSpace = sum(await Promise.all(sizes));
     return { diskSpace, hasThumbnail: names.includes(THUMBNAIL_FILE) };
   }
 
@@ -160,7 +154,7 @@ export class ProjectStore {
     });
   }
 
-  /** Moves the finished file of an Export into the Project. */
+  /** Moves the finished file of an Export into the Project. If it cannot be recorded, the file goes. */
   async addExportFile(
     id: string,
     exportId: string,
@@ -173,12 +167,36 @@ export class ProjectStore {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     });
     await rename(path, join(folder, name));
-    await this.updateExport(id, exportId, (stored) => ({
-      ...stored,
-      file: { name, duration, size },
-      error: null,
-      cancelled: false,
-    }));
+    try {
+      await this.updateExport(id, exportId, (stored) => ({
+        ...stored,
+        file: { name, duration, size },
+        error: null,
+        cancelled: false,
+      }));
+    } catch (error) {
+      await rm(join(folder, name), { force: true });
+      throw error;
+    }
+  }
+
+  /**
+   * Removes the files of Exports that no data file knows: a server killed right
+   * after moving one in has not recorded it. Call it before any job starts.
+   */
+  async removeUnrecordedFiles(): Promise<void> {
+    for (const { id, exports } of await this.list()) {
+      const folder = this.exportsFolder(id);
+      const recorded = exports.map(({ file }) => file?.name);
+      const names = await readdir(folder).catch((): string[] => []);
+      for (const name of names) {
+        // Only what the app has named: anything else was put there by the user.
+        if (!isId(parse(name).name) || recorded.includes(name)) continue;
+        await rm(join(folder, name), { force: true }).catch((error: unknown) =>
+          console.error(`Cannot remove the unrecorded file ${name}:`, error),
+        );
+      }
+    }
   }
 
   /** Removes an Export and its file. Stop its job first. */

@@ -65,7 +65,7 @@ npm test              # server and interface tests
 npm run typecheck
 ```
 
-- Server tests (`src/server`) go through the HTTP interface: start with `testApp` in `src/server/testing.ts`. Sites are replaced by `fakeDownloader`, yt-dlp by small fake executables (`fakeProgram`).
+- Server tests (`src/server`) go through the HTTP interface: start with `testApp` in `src/server/testing.ts`, and with `createReadyProject` when the test needs a Project to work on. The one exception is the update of yt-dlp, which runs before the app exists: `yt-dlp-update.test.ts` calls `updateYtDlp`. Sites are replaced by `fakeDownloader`, yt-dlp by small fake executables (`fakeProgram`).
 - Server tests need the real ffmpeg and ffprobe on the `PATH`: they generate a two-second video and measure it.
 - Interface tests (`src/web`) act on the page as the user does, with a fake server: see `fakeServer` in `src/web/testing.ts`.
 - No test reaches an external site.
@@ -86,18 +86,23 @@ Packages used only by the page go in `devDependencies`: Vite bundles them, and t
 - In the page, `playback.ts` is the only way to read or move the playhead, and `change` in `use-segments.ts` the only way to change the Segments. `segment-saver.ts` saves each change.
 - A seek waits for the one before to end, and only the latest one waiting is done. Without this, Chrome shows no picture while an edge of a large Source is dragged.
 - `use-edge-drag.ts` drags the edges of the Segments. It calls `change` once, when the pointer is released. A drag that ends in any other way, or whose Segments change in the meantime (an undo), leaves no trace.
+- "Set start" and "Set end" on a Segment bring that edge to the frame on screen, so stepping frame by frame can adjust it. They follow the same rules as a typed time, and "Set end" keeps the frame on screen, as marking an end does.
 - Every `change` can be undone. The history is in `use-segments.ts`, lives as long as the Project page is open, and follows the rules in `segments.ts`. Undoing and redoing save like any other change.
 - A Carve removes the marked range from every Segment it reaches, so one range can shorten two Segments and remove those between them.
 - `preview.ts` plays the Preview by seeking over what is outside the Segments. It acts only while the player plays, and leaves a Segment about two repaints early, so that the first frame outside is not seen. A player that goes on drawing frames outside while a seek waits for the Source (WebKit does) is made black and silent until it gets there. It follows every change of the Segments at once.
 
 ## Keyboard shortcuts
 
-The table `shortcuts` in `ProjectEditor.tsx` holds every shortcut of the page: add a line there, and it works and is listed. `shortcuts.tsx` runs them. They are silent while a field has the focus, and Space on a focused button only presses the button.
+The table `shortcuts` in `ProjectEditor.tsx` holds every shortcut of the page: add a line there, and it works and is listed. `shortcuts.tsx` runs them.
+
+- They are silent while a field has the focus. Enter in a time field leaves the field, unless the time is refused.
+- Space on a focused button only presses the button.
+- A focused menu keeps the keys that choose from it: Space, the arrows and the letters its options begin with. After such a letter it keeps every letter for one second, so a name can be typed whole.
 
 ## Exports
 
 - An Export keeps its own copy of the Segments, sent by the page when the user asks for it. Later changes do not touch it, and a retry uses the same ones.
-- `src/server/export-jobs.ts` runs the jobs and `src/server/cut.ts` calls ffmpeg. A new type of Export needs an `OutputFormat` in `src/server/formats.ts`, its name in `ExportType` and in the schema of `src/server/exports.ts`, and its place in the page (`src/web/NewExportForm.tsx`).
+- `src/server/export-jobs.ts` runs the jobs and `src/server/cut.ts` calls ffmpeg. A new type of Export needs an `ExportFormat` in `src/server/formats.ts`, its name in `ExportType` and in the schema of `src/server/exports.ts`, and its place in the page (`src/web/NewExportForm.tsx`).
 - A video has one picture for each frame of the Segments: the one the player shows in the middle of that frame. A Source with a variable frame rate therefore gives an Export with a steady one, the Source's average.
 - ffmpeg runs several times: Segments close to each other are cut together into a piece, pictures and sound apart, and a last run joins the pieces. Long gaps are jumped over, not decoded.
 - Sound is always stereo at 48 kHz. The comments in `cut.ts` name the ffmpeg 9.1 bugs it works around: try the tests again after an ffmpeg upgrade.
@@ -132,13 +137,14 @@ An MP3 encoder adds some silence before and after the sound. The file says how m
 
 ## Jobs
 
-A download and an Export are jobs (`src/server/jobs.ts`). A `Jobs` is a queue that runs one job at a time, in order of arrival. `app.ts` makes two, so one download and one Export can run together. Looking up a link is not a job and never waits.
+A download and an Export are jobs (`src/server/jobs.ts`). A `Jobs` is a queue that runs one job at a time, in order of arrival. `app.ts` makes two, so one download and one Export can run together. Looking up a link is not a job and never waits. `src/server/stored-job.ts` holds the rules that both share: what is recorded, and when a job can be retried or cancelled.
 
 - Jobs live in memory and go on when the page closes. Each one records its result in the Project's data file.
 - The data file never says that a job is waiting or running. After a restart, clean or not, an Export or a download with no result is therefore shown as failed, and can be retried. Nothing restarts on its own.
 - A cancelled job is shown as cancelled, also after a restart, and can be retried like a failed one. The cancellation is recorded before the job is stopped; a job that ends in that very moment keeps its result.
 - A retry goes to the end of the queue. A waiting Export keeps the Segments it was asked with.
 - A job writes only in a temporary folder (`WorkDirs.use`) and moves its finished file into the Project as its last step.
+- The file of an Export is moved in first and recorded in the data file right after. If recording it fails, the file is removed; if the server is killed in between, the next start removes it.
 - Deleting a Project or an Export first stops its jobs, waiting ones included, and waits for their end (`Jobs.stop`).
 
 ## Data folder

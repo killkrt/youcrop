@@ -5,16 +5,16 @@ import { expect, test, vi } from 'vitest';
 import type { Export, ExportState } from '../shared/exports.ts';
 import type { Project, SourceCopy } from '../shared/project.ts';
 import { DownloadError } from './downloader.ts';
-import { fakeDownloader, fakeProgram, tempDir, testApp } from './testing.ts';
+import {
+  createProject,
+  createReadyProject,
+  fakeDownloader,
+  fakeProgram,
+  tempDir,
+  testApp,
+} from './testing.ts';
 
 const linkOf = (name: string) => `https://videos.example/watch/${name}`;
-
-async function createProject(app: FastifyInstance, name: string): Promise<Project> {
-  const payload = { link: linkOf(name), quality: 720 };
-  const response = await app.inject({ method: 'POST', url: '/api/projects', payload });
-  expect(response.statusCode).toBe(201);
-  return response.json();
-}
 
 async function copyOf(app: FastifyInstance, id: string): Promise<SourceCopy> {
   return (await app.inject(`/api/projects/${id}`)).json<Project>().source.copy;
@@ -62,9 +62,9 @@ test('one download runs at a time, the others wait and run in order of arrival',
   const { downloader, started, finish } = heldDownloader();
   const app = await testApp({ downloader });
 
-  const a = await createProject(app, 'a');
-  const b = await createProject(app, 'b');
-  const c = await createProject(app, 'c');
+  const a = await createProject(app, linkOf('a'));
+  const b = await createProject(app, linkOf('b'));
+  const c = await createProject(app, linkOf('c'));
 
   expect(a.source.copy).toEqual({ status: 'downloading', progress: null });
   expect(b.source.copy).toEqual({ status: 'waiting' });
@@ -82,12 +82,6 @@ test('one download runs at a time, the others wait and run in order of arrival',
   finish('c');
   await copyBecomes(app, c.id, { status: 'ready' });
 });
-
-async function readyProject(app: FastifyInstance, name = 'a'): Promise<string> {
-  const { id } = await createProject(app, name);
-  await copyBecomes(app, id, { status: 'ready' });
-  return id;
-}
 
 /** Asks for an Export of the first frames of the Source. */
 async function createExport(app: FastifyInstance, projectId: string, frames = 5): Promise<Export> {
@@ -140,8 +134,8 @@ async function heldFfmpeg() {
 test('one Export runs at a time, also across Projects, the others wait in order of arrival', async () => {
   const { ffmpegPath, started, startedCount, finish } = await heldFfmpeg();
   const app = await testApp({ ffmpegPath });
-  const one = await readyProject(app);
-  const two = await readyProject(app);
+  const one = await createReadyProject(app);
+  const two = await createReadyProject(app);
 
   const first = await createExport(app, one);
   const second = await createExport(app, two);
@@ -175,9 +169,9 @@ test('a running or waiting download can be cancelled, and the queue goes on', as
   const dataDir = await tempDir();
   const { downloader, started, finish } = heldDownloader();
   const app = await testApp({ dataDir, downloader });
-  const a = await createProject(app, 'a');
-  const b = await createProject(app, 'b');
-  const c = await createProject(app, 'c');
+  const a = await createProject(app, linkOf('a'));
+  const b = await createProject(app, linkOf('b'));
+  const c = await createProject(app, linkOf('c'));
   await vi.waitFor(() => expect(started).toEqual(['a']));
 
   const waiting = await cancelDownload(app, b.id);
@@ -201,9 +195,9 @@ test('a running or waiting download can be cancelled, and the queue goes on', as
 test('a cancelled download that is retried goes to the end of the queue', async () => {
   const { downloader, started, finish } = heldDownloader();
   const app = await testApp({ downloader });
-  await createProject(app, 'a');
-  const b = await createProject(app, 'b');
-  await createProject(app, 'c');
+  await createProject(app, linkOf('a'));
+  const b = await createProject(app, linkOf('b'));
+  await createProject(app, linkOf('c'));
   await vi.waitFor(() => expect(started).toEqual(['a']));
   await cancelDownload(app, b.id);
 
@@ -225,8 +219,8 @@ test('a cancelled download that is retried goes to the end of the queue', async 
 test('a failed download does not block the ones that wait', async () => {
   const { downloader, started, fail } = heldDownloader();
   const app = await testApp({ downloader });
-  const a = await createProject(app, 'a');
-  await createProject(app, 'b');
+  const a = await createProject(app, linkOf('a'));
+  await createProject(app, linkOf('b'));
   await vi.waitFor(() => expect(started).toEqual(['a']));
 
   fail('a');
@@ -238,8 +232,8 @@ test('a failed download does not block the ones that wait', async () => {
 test('cancelling a download that has already ended changes nothing', async () => {
   const { downloader, started, finish, fail } = heldDownloader();
   const app = await testApp({ downloader });
-  const a = await createProject(app, 'a');
-  const b = await createProject(app, 'b');
+  const a = await createProject(app, linkOf('a'));
+  const b = await createProject(app, linkOf('b'));
   await vi.waitFor(() => expect(started).toEqual(['a']));
   finish('a');
   await vi.waitFor(() => expect(started).toEqual(['a', 'b']));
@@ -259,8 +253,8 @@ test('cancelling a download that has already ended changes nothing', async () =>
 test('looking up a link does not wait for the downloads', async () => {
   const { downloader } = heldDownloader();
   const app = await testApp({ downloader });
-  await createProject(app, 'a');
-  await createProject(app, 'b');
+  await createProject(app, linkOf('a'));
+  await createProject(app, linkOf('b'));
 
   const payload = { link: linkOf('c') };
   const answer = await app.inject({ method: 'POST', url: '/api/links', payload });
@@ -277,7 +271,7 @@ test('a running or waiting Export can be cancelled, and retried at the end of th
   const dataDir = await tempDir();
   const { ffmpegPath, started, finish } = await heldFfmpeg();
   const app = await testApp({ dataDir, ffmpegPath });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
   const first = await createExport(app, id, 5);
   const second = await createExport(app, id, 10);
   await createExport(app, id, 15);
@@ -314,12 +308,12 @@ test('a download and an Export run together', async () => {
   const { downloader, started: downloads, finish: finishDownload } = heldDownloader();
   const { ffmpegPath, started } = await heldFfmpeg();
   const app = await testApp({ downloader, ffmpegPath });
-  const a = await createProject(app, 'a');
+  const a = await createProject(app, linkOf('a'));
   await vi.waitFor(() => expect(downloads).toEqual(['a']));
   finishDownload('a');
   await copyBecomes(app, a.id, { status: 'ready' });
 
-  const b = await createProject(app, 'b');
+  const b = await createProject(app, linkOf('b'));
   const running = await createExport(app, a.id);
 
   expect(b.source.copy).toMatchObject({ status: 'downloading' });
@@ -344,13 +338,13 @@ test.each([
   const { downloader, started: downloads, finish } = heldDownloader();
   const { ffmpegPath, started } = await heldFfmpeg();
   const before = await testApp({ dataDir, downloader, ffmpegPath });
-  const { id: ready } = await createProject(before, 'a');
+  const { id: ready } = await createProject(before, linkOf('a'));
   await vi.waitFor(() => expect(downloads).toEqual(['a']));
   finish('a');
   await copyBecomes(before, ready, { status: 'ready' });
-  const runningDownload = await createProject(before, 'b');
-  const waitingDownload = await createProject(before, 'c');
-  const cancelledDownload = await createProject(before, 'd');
+  const runningDownload = await createProject(before, linkOf('b'));
+  const waitingDownload = await createProject(before, linkOf('c'));
+  const cancelledDownload = await createProject(before, linkOf('d'));
   await cancelDownload(before, cancelledDownload.id);
   const runningExport = await createExport(before, ready, 5);
   const waitingExport = await createExport(before, ready, 10);
@@ -362,19 +356,19 @@ test.each([
   const leftDir = await end(before, dataDir);
   const after = await testApp({ dataDir: leftDir });
 
-  const cutDownload = { status: 'failed', message: 'The download was interrupted' };
-  expect(await copyOf(after, runningDownload.id)).toEqual(cutDownload);
-  expect(await copyOf(after, waitingDownload.id)).toEqual(cutDownload);
+  const interruptedDownload = { status: 'failed', message: 'The download was interrupted' };
+  expect(await copyOf(after, runningDownload.id)).toEqual(interruptedDownload);
+  expect(await copyOf(after, waitingDownload.id)).toEqual(interruptedDownload);
   expect(await copyOf(after, cancelledDownload.id)).toEqual({ status: 'cancelled' });
-  const cutExport = { status: 'failed', message: 'The Export was interrupted' };
-  expect(await exportStates(after, ready)).toEqual([cutExport, cutExport, { status: 'cancelled' }]);
+  const interruptedExport = { status: 'failed', message: 'The Export was interrupted' };
+  expect(await exportStates(after, ready)).toEqual([interruptedExport, interruptedExport, { status: 'cancelled' }]);
   expect(await readdir(join(leftDir, '.youcrop-tmp')).catch(() => [])).toEqual([]);
   expect(await readdir(join(leftDir, 'projects', runningDownload.id))).toEqual(['project.json']);
   // Nothing started on its own when the server stopped.
   expect(downloads).toEqual(['a', 'b']);
   // Cancelling what no longer runs does not hide that it was interrupted.
   await cancelDownload(after, runningDownload.id);
-  expect(await copyOf(after, runningDownload.id)).toEqual(cutDownload);
+  expect(await copyOf(after, runningDownload.id)).toEqual(interruptedDownload);
 
   await retryDownload(after, runningDownload.id);
   await retryDownload(after, waitingDownload.id);
@@ -388,8 +382,8 @@ test.each([
 test('deleting an Export or a Project takes its waiting Exports out of the queue', async () => {
   const { ffmpegPath, started, startedCount, finish } = await heldFfmpeg();
   const app = await testApp({ ffmpegPath });
-  const kept = await readyProject(app);
-  const deleted = await readyProject(app);
+  const kept = await createReadyProject(app);
+  const deleted = await createReadyProject(app);
   await createExport(app, kept);
   await createExport(app, deleted);
   const export_ = await createExport(app, kept);
@@ -414,7 +408,7 @@ test('a failed Export does not block the ones that wait', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const { ffmpegPath, started, finish, fail } = await heldFfmpeg();
   const app = await testApp({ ffmpegPath });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
   await createExport(app, id);
   await createExport(app, id);
   await started(1);
@@ -429,7 +423,7 @@ test('a failed Export does not block the ones that wait', async () => {
 test('an Export cancelled at any moment ends whole or not at all', async () => {
   const dataDir = await tempDir();
   const app = await testApp({ dataDir });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
 
   // From just started to already done: an Export this short takes about 200 ms.
   for (let delay = 0; delay <= 400; delay += 50) {

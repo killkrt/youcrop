@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Segment, SegmentList } from '../shared/segments.ts';
@@ -157,6 +157,8 @@ test.each([
   expect(screen.getByRole('alert')).toHaveTextContent(reason);
   expect(field(name)).toBeInvalid();
   expect(field(name)).toHaveValue(text);
+  // Still there, to be corrected.
+  expect(field(name)).toHaveFocus();
   expect(saves).toEqual([]);
 
   // Escape gives up: the real time is back.
@@ -177,12 +179,23 @@ test('a refused time does not pass on to another Segment', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+test('Enter leaves the field, also when nothing was typed: the shortcuts work at once', async () => {
+  const saves = await openProject([{ start: 10, end: 20 }]);
+
+  await userEvent.click(field('End of Segment 1'));
+  await userEvent.keyboard('{Enter} ');
+  expect(player().paused).toBe(false);
+
+  await type('End of Segment 1', '1');
+  await userEvent.keyboard('{Enter} ');
+  expect(player().paused).toBe(true);
+  await waitFor(() => expect(saves).toEqual([[{ start: 10, end: 25 }]]));
+});
+
 test('a typed time is one step to undo and redo', async () => {
   const saves = await openProject([{ start: 10, end: 20 }]);
   await type('Start of Segment 1', '0.2');
   await userEvent.keyboard('{Enter}');
-  await userEvent.tab();
-  await userEvent.click(document.body);
 
   await userEvent.keyboard('{Control>}z{/Control}');
   expect(times()).toEqual(['0:00.400', '0:00.800']);
@@ -198,4 +211,68 @@ test('a typed time is one step to undo and redo', async () => {
       [{ start: 5, end: 20 }],
     ]),
   );
+});
+
+const setEdge = (edge: string, segment: number) =>
+  userEvent.click(
+    screen.getByRole('button', { name: `Set ${edge} of Segment ${segment} to the frame on screen` }),
+  );
+
+test('an edge can be brought to the frame on screen, found frame by frame', async () => {
+  const saves = await openProject([
+    { start: 5, end: 8 },
+    { start: 10, end: 20 },
+  ]);
+  movePlayhead(0.48);
+
+  await userEvent.keyboard('{ArrowRight}');
+  await setEdge('start', 2);
+  // Frame 13 is the first one kept.
+  expect(times()).toEqual(['0:00.200', '0:00.320', '0:00.520', '0:00.800']);
+
+  await userEvent.keyboard('{ArrowRight}{ArrowRight}');
+  await setEdge('end', 2);
+  // Frame 15 is the last one kept: the end is the time when it goes away.
+  expect(times()).toEqual(['0:00.200', '0:00.320', '0:00.520', '0:00.640']);
+  expect(shownFrame()).toBe(15);
+  await waitFor(() =>
+    expect(saves.at(-1)).toEqual([
+      { start: 5, end: 8 },
+      { start: 13, end: 16 },
+    ]),
+  );
+
+  // Each one is a step of its own.
+  await userEvent.keyboard('{Control>}z{/Control}');
+  expect(times()).toEqual(['0:00.200', '0:00.320', '0:00.520', '0:00.800']);
+  await userEvent.keyboard('{Control>}z{/Control}');
+  expect(times()).toEqual(['0:00.200', '0:00.320', '0:00.400', '0:00.800']);
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+});
+
+test.each([
+  ['the start', 'over the Segment before', 'start', 15, 'Segments cannot overlap'],
+  ['the start', 'after the end', 'start', 40, 'A Segment must be at least one frame long'],
+  ['the end', 'over the Segment after', 'end', 45, 'Segments cannot overlap'],
+  ['the end', 'before the start', 'end', 29, 'A Segment must be at least one frame long'],
+])('%s cannot be brought %s, and its Segment says why', async (_what, _where, edge, frame, reason) => {
+  const saves = await openProject([
+    { start: 10, end: 20 },
+    { start: 30, end: 40 },
+    { start: 42, end: 48 },
+  ]);
+  movePlayhead(frame * 0.04);
+
+  await setEdge(edge, 2);
+
+  const row = screen.getAllByRole('listitem').find((item) => item.contains(field('Start of Segment 2')))!;
+  expect(within(row).getByRole('alert')).toHaveTextContent(reason);
+  expect(saves).toEqual([]);
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+
+  // The reason goes away with the next change.
+  movePlayhead(1.4);
+  await setEdge(edge, 2);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await waitFor(() => expect(saves).toHaveLength(1));
 });

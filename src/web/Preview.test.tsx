@@ -209,6 +209,22 @@ test('a time typed during a Preview is where it stops', async () => {
   expect(shown()).toBe('paused at 14');
 });
 
+test('an end brought to the frame on screen is where a Preview goes on from', async () => {
+  await openProject([
+    { start: 10, end: 20 },
+    { start: 30, end: 40 },
+  ]);
+  await click('Preview');
+  playTo(0.485);
+
+  await click('Set end of Segment 1 to the frame on screen');
+  expect(shown()).toBe('playing at 12');
+  playTo(0.5);
+
+  // Too close to the new end.
+  expect(shown()).toBe('playing at 30');
+});
+
 test('Space pauses a Preview and goes on with it, stepping only pauses it', async () => {
   await openProject([
     { start: 10, end: 15 },

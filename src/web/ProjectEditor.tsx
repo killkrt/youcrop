@@ -110,6 +110,7 @@ export function ProjectEditor({ project, media }: { project: Project; media: Med
       )}
       <SegmentsList
         media={media}
+        playback={playback}
         segments={segments}
         onDelete={(index) => {
           setRefusal(change((segments) => deleteSegment(segments, index)));

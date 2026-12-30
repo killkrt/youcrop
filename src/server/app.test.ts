@@ -5,7 +5,7 @@ import { fakeProgram, tempDir, testApp } from './testing.ts';
 
 test('status reports the versions of yt-dlp and ffmpeg', async () => {
   const app = await testApp({
-    ytDlpPath: await fakeProgram('[ "$1" = --version ] && echo 2026.12.12'),
+    ytDlpPath: await fakeProgram('case " $* " in *" --version "*) echo 2026.12.12;; esac'),
     ffmpegPath: await fakeProgram(
       '[ "$1" = -version ] && echo "ffmpeg version 8.1.2 Copyright (c) 2000-2026 the FFmpeg developers" && echo "built with gcc"',
     ),

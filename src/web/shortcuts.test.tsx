@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { type Shortcut, ShortcutList, useShortcuts } from './shortcuts.tsx';
 
 afterEach(() => void vi.restoreAllMocks());
@@ -24,7 +24,11 @@ function openPage() {
           Button
         </button>
         <input aria-label="Field" />
-        <select aria-label="Choice" />
+        <select aria-label="Choice">
+          <option>Audio</option>
+          <option>Video</option>
+          <option>Zip</option>
+        </select>
         <ShortcutList shortcuts={shortcuts} />
       </>
     );
@@ -112,15 +116,49 @@ test('a key held down repeats only the actions made for it', () => {
   expect(ran.step).toHaveBeenCalledOnce();
 });
 
-test.each(['Field', 'Choice'])('no shortcut runs while the focus is in a field: %s', (label) => {
+test('no shortcut runs while the focus is in a field', () => {
   const { ran } = openPage();
-  screen.getByLabelText(label).focus();
+  screen.getByLabelText('Field').focus();
 
   expect(press('i')).toBe(true);
   expect(press(' ')).toBe(true);
   expect(press('z', { ctrlKey: true })).toBe(true);
 
   for (const run of Object.values(ran)) expect(run).not.toHaveBeenCalled();
+});
+
+test('with the focus on a menu, the keys that choose from it are left to it', () => {
+  vi.useFakeTimers({ toFake: ['performance'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const { ran } = openPage();
+  screen.getByLabelText('Choice').focus();
+
+  expect(press(' ')).toBe(true);
+  expect(press('ArrowLeft')).toBe(true);
+  // A name can be typed whole, also when a letter inside it has a shortcut.
+  for (const letter of 'audio') expect(press(letter)).toBe(true);
+  vi.advanceTimersByTime(900);
+  expect(press('i')).toBe(true);
+
+  for (const run of Object.values(ran)) expect(run).not.toHaveBeenCalled();
+});
+
+test('with the focus on a menu, a key that chooses nothing from it is a shortcut', () => {
+  vi.useFakeTimers({ toFake: ['performance'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const { ran } = openPage();
+  screen.getByLabelText('Choice').focus();
+
+  expect(press('i')).toBe(false);
+  expect(press('z', { ctrlKey: true })).toBe(false);
+  expect(ran.mark).toHaveBeenCalledOnce();
+  expect(ran.undo).toHaveBeenCalledOnce();
+
+  // The browser forgets what was typed after a second.
+  press('v');
+  vi.advanceTimersByTime(1100);
+  expect(press('i')).toBe(false);
+  expect(ran.mark).toHaveBeenCalledTimes(2);
 });
 
 test('Space on a button reached with the keyboard presses the button, and nothing else', async () => {

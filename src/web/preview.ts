@@ -5,7 +5,7 @@ import type { Playback } from './playback.ts';
 /**
  * How long before the end of a Segment to leave it: about two repaints. Later,
  * the first frame outside would stay on screen for as long as the skip takes,
- * and the cut would look wrong. This way the last frame inside does.
+ * and the join would look wrong. This way the last frame inside does.
  */
 const EARLY_SECONDS = 0.03;
 
@@ -28,8 +28,6 @@ export class Preview {
   #reached = 0;
   /** Undoes `#cover`, while the player is covered. */
   #uncover: (() => void) | null = null;
-  /** Where the last seek went, in seconds. */
-  #landed: number | null = null;
 
   constructor(playback: Playback) {
     this.#playback = playback;
@@ -62,10 +60,7 @@ export class Preview {
     this.#off = new AbortController();
     const { signal } = this.#off;
     signal.addEventListener('abort', this.#playback.subscribe(this.#follow));
-    const onSeek = () => {
-      this.#reached = this.#playback.frame;
-      this.#landed = video.currentTime;
-    };
+    const onSeek = () => void (this.#reached = this.#playback.frame);
     video.addEventListener('seeking', onSeek, { signal });
     video.addEventListener('seeked', this.#endCover, { signal });
     signal.addEventListener('abort', this.#endCover);
@@ -95,7 +90,7 @@ export class Preview {
     if (video === null || video.paused || video.seeking || video.ended) return;
     // Until it moves again the player may not have drawn the frame it went to,
     // which can be all there is of a very short Segment.
-    const early = video.currentTime === this.#landed ? 0 : EARLY_SECONDS;
+    const early = this.#playback.justLanded ? 0 : EARLY_SECONDS;
     this.#playedTo(this.#playback.frameIn(early));
   };
 

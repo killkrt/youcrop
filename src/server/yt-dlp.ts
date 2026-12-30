@@ -1,9 +1,12 @@
 import { rm } from 'node:fs/promises';
 import type { LinkedVideo, Quality } from '../shared/project.ts';
 import type { CookiesStatus } from '../shared/status.ts';
+import { sum } from '../shared/sum.ts';
 import { CookiesFile } from './cookies-file.ts';
+import { DISK_FULL, isDiskFull } from './disk-full.ts';
 import { DownloadError, type Downloader, type DownloadRequest } from './downloader.ts';
-import { runProgram } from './run-program.ts';
+import { PLAYABLE_CODEC } from './media.ts';
+import { runYtDlp } from './yt-dlp-program.ts';
 
 export interface YtDlpOptions {
   ytDlpPath: string;
@@ -12,12 +15,6 @@ export interface YtDlpOptions {
 }
 
 const INSPECT_TIMEOUT_MS = 90_000;
-
-/**
- * H.264 and VP9 play in Chrome, Safari and Firefox. AV1 does not: Safari needs
- * a recent chip for it. A format that does not name its codec gets a chance.
- */
-const PLAYABLE_CODEC = '^(avc|h264|vp0?9)';
 
 /** The parts of yt-dlp's description of a video that are used here. */
 interface VideoInfo {
@@ -39,7 +36,7 @@ export function ytDlpDownloader(options: YtDlpOptions): Downloader {
   return {
     async inspect(link, { workDir }) {
       let output = '';
-      await runYtDlp(options, ['-J', '--flat-playlist', '--', link], {
+      await askSite(options, ['-J', '--flat-playlist', '--', link], {
         workDir,
         signal: AbortSignal.timeout(INSPECT_TIMEOUT_MS),
         onLine: (line) => (output += line),
@@ -50,7 +47,7 @@ export function ytDlpDownloader(options: YtDlpOptions): Downloader {
     async download({ link, quality, workDir, signal, onProgress }) {
       let file: string | undefined;
       const readProgress = progressReader(onProgress);
-      await runYtDlp(options, [...downloadArgs(quality, workDir), '--', link], {
+      await askSite(options, [...downloadArgs(quality, workDir), '--', link], {
         workDir,
         signal,
         onLine: (line) => {
@@ -80,17 +77,43 @@ function downloadArgs(quality: Quality, workDir: string): string[] {
   ];
 }
 
-/** The formats whose smaller side is `quality`, each with the best sound if it has none. */
+/**
+ * The name sites give to a picture size: 1080 for 1920x1080, and also for a
+ * wide 1920x804, a 4:3 1440x1080 and a vertical 1080x1920. It is the height of
+ * the smallest 16:9 picture, upright or not, that the size fits in.
+ */
+function qualityOf(width: number, height: number): number {
+  const [short, long] = [Math.min(width, height), Math.max(width, height)];
+  return Math.max(short, Math.round((long * 9) / 16));
+}
+
+/** The shortest long side that is enough for this quality, by itself. */
+function longSideFrom(quality: number): number {
+  return Math.ceil((16 * quality - 8) / 9);
+}
+
+/**
+ * The formats that `qualityOf` gives this quality, each with the best sound if
+ * it has none. A filter of yt-dlp compares one side at a time with a number.
+ */
 function formatSelector(quality: Quality): string {
   if (quality === null) return 'bv*+ba/b';
-  const codec = `[vcodec~=?'${PLAYABLE_CODEC}']`;
-  const wide = `bv*[height=${quality}][width>=?${quality}]${codec}`;
-  const tall = `bv*[width=${quality}][height>${quality}]${codec}`;
-  return [`${wide}+ba`, `${tall}+ba`, wide, tall].join('/');
+  const [from, end] = [longSideFrom(quality), longSideFrom(quality + 1)];
+  const sizes = [
+    // The short side gives the name. A format that tells only its height counts as one of these.
+    `[height=${quality}][width>=?${quality}][width<?${end}]`,
+    `[width=${quality}][height>${quality}][height<${end}]`,
+    // The long side does.
+    `[width>=${from}][width<${end}][height<${quality}]`,
+    `[height>=${from}][height<${end}][width<${quality}]`,
+  ];
+  // One that does not name its codec gets a chance.
+  const videos = sizes.map((size) => `bv*${size}[vcodec~=?'${PLAYABLE_CODEC.source}']`);
+  return [...videos.map((video) => `${video}+ba`), ...videos].join('/');
 }
 
 /** Runs yt-dlp to its end. Throws a DownloadError with the reason when it fails. */
-async function runYtDlp(
+async function askSite(
   { ytDlpPath, ffmpegPath, cookiesFile }: YtDlpOptions,
   args: string[],
   run: Pick<DownloadRequest, 'workDir' | 'signal'> & { onLine(line: string): void },
@@ -98,20 +121,13 @@ async function runYtDlp(
   const cookies = new CookiesFile(cookiesFile);
   const cookiesCopy = await cookies.copyInto(run.workDir);
   const commonArgs = [
-    // Only what is written here counts, whatever is set up on this machine.
-    ...['--ignore-config', '--no-plugin-dirs'],
     // YouTube needs a JavaScript runtime: use the one that runs this server.
     ...['--no-js-runtimes', '--js-runtimes', `node:${process.execPath}`],
     ...['--socket-timeout', '15', '--no-playlist'],
     ...(ffmpegPath.includes('/') ? ['--ffmpeg-location', ffmpegPath] : []),
     ...(cookiesCopy === null ? [] : ['--cookies', cookiesCopy]),
   ];
-  const { exitCode, stderr } = await runProgram(ytDlpPath, [...commonArgs, ...args], {
-    // Temporary files too stay in the data folder.
-    env: { ...process.env, TMPDIR: run.workDir },
-    signal: run.signal,
-    onLine: run.onLine,
-  })
+  const { exitCode, error, stderr } = await runYtDlp(ytDlpPath, [...commonArgs, ...args], run)
     .catch((error: unknown) => {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         throw new DownloadError('yt-dlp cannot be run on the server');
@@ -123,9 +139,11 @@ async function runYtDlp(
     })
     .finally(() => cookiesCopy !== null && rm(cookiesCopy, { force: true }));
   if (exitCode !== 0) {
-    // Nothing else of `stderr` may be shown or logged: it can quote the cookies file.
-    const error = stderr.split('\n').findLast((line) => line.startsWith('ERROR: ')) ?? '';
-    throw new DownloadError(readSignInReason(error, await cookies.status()) ?? readReason(error));
+    // Looked for everywhere: yt-dlp does not catch all of its own errors.
+    if (isDiskFull(stderr)) throw new DownloadError(DISK_FULL);
+    throw new DownloadError(
+      readSignInReason(error ?? '', await cookies.status()) ?? readReason(error ?? ''),
+    );
   }
 }
 
@@ -152,9 +170,9 @@ const COOKIES_ADVICE: Record<CookiesStatus, string> = {
 };
 
 /** The error without what only makes sense on a command line. */
-function readReason(line: string): string {
-  const reason = line
-    .replace(/^ERROR: (\[[^\]]+\] ([^\s:]+: )?)?/, '')
+function readReason(error: string): string {
+  const reason = error
+    .replace(/^\[[^\]]+\] ([^\s:]+: )?/, '')
     .replace(/\s*(Use --|\(caused by|; please report this issue).*$/, '');
   return reason || 'The site gave no reason for the failure';
 }
@@ -182,12 +200,14 @@ function readQualities(formats: Format[]): Quality[] {
   // Nothing says how big the picture is, as with a plain link to a file.
   if (sized.length === 0 && videos.length > 0) return [null];
 
-  const playable = sized.filter(({ vcodec }) => !vcodec || new RegExp(PLAYABLE_CODEC).test(vcodec));
+  const playable = sized.filter(({ vcodec }) => !vcodec || PLAYABLE_CODEC.test(vcodec));
   if (playable.length === 0) {
     throw new DownloadError('This video has no format that browsers can play');
   }
-  const sizes = playable.map(({ width, height }) => Math.min(width || Infinity, height!));
-  return [...new Set(sizes)].sort((a, b) => b - a);
+  const qualities = playable.map(({ width, height }) =>
+    width ? qualityOf(width, height!) : height!,
+  );
+  return [...new Set(qualities)].sort((a, b) => b - a);
 }
 
 interface FormatPlan {
@@ -226,8 +246,4 @@ function readShare(progress: Record<string, number | null | undefined>): number 
   if (fragment_count) return Math.min((fragment_index ?? 0) / fragment_count, 1);
   const total = progress.total_bytes ?? progress.total_bytes_estimate;
   return total ? Math.min((downloaded_bytes ?? 0) / total, 1) : null;
-}
-
-function sum(numbers: number[]): number {
-  return numbers.reduce((total, number) => total + number, 0);
 }

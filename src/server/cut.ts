@@ -3,13 +3,14 @@ import { join } from 'node:path';
 import { timeOf } from '../shared/frames.ts';
 import type { Media } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
+import { sum } from '../shared/sum.ts';
 import { runProgram } from './run-program.ts';
 
 /**
  * How to write one kind of file. The Segments are first cut into pieces,
  * pictures and sound apart; then the pieces are joined into the file.
  */
-export interface OutputFormat {
+export interface ExportFormat {
   extension: string;
   /** How to encode the pictures of a piece, or null for a file with only sound. */
   pictures: PictureFormat | null;
@@ -35,7 +36,7 @@ export interface Joining {
   /** Arguments that put the sound of the pieces end to end. */
   soundArgs: string[];
   /** Where to write the file. */
-  output: string;
+  file: string;
   /** For files on the way to that one. */
   workDir: string;
   media: Media;
@@ -51,7 +52,7 @@ export interface CutRequest {
   source: string;
   media: Media;
   segments: readonly Segment[];
-  format: OutputFormat;
+  format: ExportFormat;
   workDir: string;
   signal: AbortSignal;
   /** From 0 to 1. */
@@ -94,19 +95,19 @@ export async function cutTogether(request: CutRequest): Promise<string> {
     inputs.push('-f', 'concat', '-i', listFile);
   }
 
-  const output = join(workDir, `joined.${format.extension}`);
+  const file = join(workDir, `joined.${format.extension}`);
   const onTime = progressOf(totalFrames, format.joinEffort);
   await format.join({
     inputs,
     // The pieces' sound is exact to the sample: put it end to end, whatever their clocks say.
     soundArgs: tracks.includes(SOUND) ? ['-af', 'asetpts=N/SR/TB'] : [],
-    output,
+    file,
     workDir,
     media,
     frames: totalFrames,
     run: (args) => runFfmpeg(request, args, onTime),
   });
-  return output;
+  return file;
 }
 
 /** What to take from the Source, and how. */
@@ -266,7 +267,7 @@ function soundGraph({ segments, framesBefore }: Piece, media: Media): string[] {
   const inputs = segments.map((_segment, index) => `[in${index}]`).join('');
   const kept = segments.map((_segment, index) => `[kept${index}]`).join('');
   let framesDone = framesBefore;
-  const cuts = segments.map(({ start, end }, index) => {
+  const trims = segments.map(({ start, end }, index) => {
     const from = sampleAt(start) - origin;
     // Measured on the finished file, so that rounding never adds up.
     const length = sampleAt(framesDone + end - start) - sampleAt(framesDone);
@@ -285,13 +286,9 @@ function soundGraph({ segments, framesBefore }: Piece, media: Media): string[] {
       // `asegment` would do this in one step, but it makes ffmpeg 9.1 crash at times.
       `asplit=${segments.length}${inputs}`,
     ].join(','),
-    ...cuts,
+    ...trims,
     `${kept}concat=n=${segments.length}:v=0:a=1,asetpts=N/SR/TB[out]`,
   ];
-}
-
-function sum(numbers: number[]): number {
-  return numbers.reduce((total, number) => total + number, 0);
 }
 
 /** The fraction behind a measured frame rate, such as 30000/1001 for 29.97002997. */

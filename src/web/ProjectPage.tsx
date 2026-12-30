@@ -1,14 +1,12 @@
-import { useEffect, useState } from 'react';
-import type { Project } from '../shared/project.ts';
-import { cancelDownload, fetchProject, messageOf, retryDownload, ServerError } from './api.ts';
+import { isInProgress, type Project } from '../shared/project.ts';
+import { cancelDownload, fetchProject, retryDownload } from './api.ts';
 import { ProjectEditor } from './ProjectEditor.tsx';
 import { segmentSaver } from './segment-saver.ts';
 import { SourceDownload } from './SourceDownload.tsx';
-
-const REFRESH_MS = 1000;
+import { type Followed, usePolling } from './use-polling.ts';
 
 export function ProjectPage({ id }: { id: string }) {
-  const { project, setProject, error } = useProject(id);
+  const { value: project, error, reload } = usePolling(PROJECT, id);
 
   return (
     <>
@@ -17,8 +15,8 @@ export function ProjectPage({ id }: { id: string }) {
       {project !== null && (
         <SourceView
           project={project}
-          onCancel={async () => setProject(await cancelDownload(project.id))}
-          onRetry={async () => setProject(await retryDownload(project.id))}
+          onCancel={async () => reload(await cancelDownload(project.id))}
+          onRetry={async () => reload(await retryDownload(project.id))}
         />
       )}
     </>
@@ -37,43 +35,18 @@ function SourceView({ project, onCancel, onRetry }: SourceViewProps) {
   return <SourceDownload copy={copy} onCancel={onCancel} onRetry={onRetry} />;
 }
 
-/** The Project as the server has it, read again and again until its download ends. */
-function useProject(id: string) {
-  const [project, setProject] = useState<Project | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const settled =
-    project !== null && !['waiting', 'downloading'].includes(project.source.copy.status);
+const PROJECT: Followed<Project> = {
+  read: readProject,
+  isMoving: ({ source }) => isInProgress(source.copy),
+  refreshMs: 1000,
+};
 
-  useEffect(() => {
-    if (settled) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let current = true;
-    const read = async () => {
-      let again = true;
-      try {
-        // Back on this page with a change on its way: let it arrive first. If it
-        // could not be saved, the page still has it, and the server does not.
-        const saver = segmentSaver(id);
-        await saver.settled();
-        const { unsaved } = saver;
-        const project = await fetchProject(id);
-        if (!current) return;
-        setProject(unsaved === null ? project : { ...project, segments: unsaved });
-        setError(null);
-      } catch (reason) {
-        if (!current) return;
-        setError(messageOf(reason));
-        // The server's own answer will not change; a lost connection may come back.
-        again = !(reason instanceof ServerError);
-      }
-      if (again) timer = setTimeout(read, REFRESH_MS);
-    };
-    void read();
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [id, settled]);
-
-  return { project, setProject, error };
+async function readProject(id: string): Promise<Project> {
+  // Back on this page with a change on its way: let it arrive first. If it
+  // could not be saved, the page still has it, and the server does not.
+  const saver = segmentSaver(id);
+  await saver.settled();
+  const { unsaved } = saver;
+  const project = await fetchProject(id);
+  return unsaved === null ? project : { ...project, segments: unsaved };
 }

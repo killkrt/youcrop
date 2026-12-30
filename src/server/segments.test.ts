@@ -1,22 +1,10 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import type { Project } from '../shared/project.ts';
 import type { DownloadRequest } from './downloader.ts';
-import { fakeDownloader, tempDir, testApp } from './testing.ts';
-
-/** A Project whose Source is there: 2 seconds at 25 frames per second, 50 frames. */
-async function readyProject(app: FastifyInstance): Promise<string> {
-  const payload = { link: 'https://videos.example/watch/1', quality: 720 };
-  const response = await app.inject({ method: 'POST', url: '/api/projects', payload });
-  const { id } = response.json<Project>();
-  await vi.waitFor(
-    async () => expect((await readProject(app, id)).source.copy.status).toBe('ready'),
-    { timeout: 4000 },
-  );
-  return id;
-}
+import { createProject, createReadyProject, fakeDownloader, tempDir, testApp } from './testing.ts';
 
 async function readProject(app: FastifyInstance, id: string): Promise<Project> {
   return (await app.inject(`/api/projects/${id}`)).json();
@@ -32,7 +20,7 @@ function putSegments(app: FastifyInstance, id: string, segments: unknown) {
 
 test('a new Project has no Segments', async () => {
   const app = await testApp();
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
 
   expect((await readProject(app, id)).segments).toEqual([]);
 });
@@ -40,7 +28,7 @@ test('a new Project has no Segments', async () => {
 test('saved Segments are still there after a restart', async () => {
   const dataDir = await tempDir();
   const before = await testApp({ dataDir });
-  const id = await readyProject(before);
+  const id = await createReadyProject(before);
   const segments = [
     { start: 0, end: 10 },
     { start: 10, end: 50 },
@@ -61,7 +49,7 @@ test('saved Segments are still there after a restart', async () => {
 
 test('saving replaces the Segments saved before', async () => {
   const app = await testApp();
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
   await putSegments(app, id, [{ start: 0, end: 10 }]);
 
   await putSegments(app, id, []);
@@ -82,7 +70,7 @@ test.each<[string, unknown, string]>([
   ['without a frame', [{ start: 5, end: 5 }], 'A Segment must be at least one frame long'],
 ])('Segments %s are refused with the reason', async (_case, segments, message) => {
   const app = await testApp();
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
   await putSegments(app, id, [{ start: 1, end: 2 }]);
 
   const response = await putSegments(app, id, segments);
@@ -99,7 +87,7 @@ test.each([
   ['a time instead of a frame', [{ start: 0.4, end: 2 }]],
 ])('%s is not accepted as Segments', async (_case, segments) => {
   const app = await testApp();
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
 
   expect((await putSegments(app, id, segments)).statusCode).toBe(400);
 });
@@ -111,8 +99,7 @@ test('there are no Segments before there is a Source to mark them on', async () 
       signal.addEventListener('abort', () => reject(signal.reason));
     });
   const app = await testApp({ downloader: fakeDownloader({ download: neverEnds }) });
-  const payload = { link: 'https://videos.example/watch/1', quality: 720 };
-  const { id } = (await app.inject({ method: 'POST', url: '/api/projects', payload })).json();
+  const { id } = await createProject(app);
 
   expect((await putSegments(app, id, [{ start: 0, end: 1 }])).statusCode).toBe(409);
 });
@@ -128,7 +115,7 @@ test('a Project that does not exist has no Segments to save', async () => {
 test('a Project saved before there were Segments still opens, and takes them', async () => {
   const dataDir = await tempDir();
   const app = await testApp({ dataDir });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
   const file = join(dataDir, 'projects', id, 'project.json');
   const { segments: _none, ...old } = JSON.parse(await readFile(file, 'utf8'));
   await writeFile(file, JSON.stringify(old));

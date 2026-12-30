@@ -141,6 +141,12 @@ progress {
   margin-left: 0.5rem;
 }
 
+/* A long reason wraps: it must not squeeze them. */
+.segment-row button,
+.segment-row input {
+  flex-shrink: 0;
+}
+
 /* After everything else: it must not move a button about to be clicked. */
 .segment-row [role='alert'] {
   order: 1;

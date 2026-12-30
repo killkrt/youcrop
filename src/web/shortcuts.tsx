@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useEffectEvent } from 'react';
+import { Fragment, useEffect, useEffectEvent, useRef } from 'react';
 
 /** One line of the page's table of shortcuts. */
 export interface Shortcut {
@@ -17,8 +17,19 @@ export interface Shortcut {
 
 /** Runs the shortcuts from anywhere in the page, except where the key already has a use. */
 export function useShortcuts(shortcuts: readonly Shortcut[]): void {
+  /** When a menu last got a key to choose by name, by the clock of `performance`. */
+  const typedInMenu = useRef(-Infinity);
+
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    const { target } = event;
     if (event.isComposing || hasOwnUse(event)) return;
+    if (target instanceof HTMLSelectElement) {
+      const typing = performance.now() - typedInMenu.current < TYPING_MS;
+      if (choosesFrom(target, event, typing)) {
+        if (isPrintable(event)) typedInMenu.current = performance.now();
+        return;
+      }
+    }
     const shortcut = shortcuts.find(({ keys }) => keys.some((combo) => matches(event, combo)));
     if (shortcut === undefined) return;
     // Also when there is nothing to do: the browser has its own use for some of these keys.
@@ -107,8 +118,27 @@ function matches(event: KeyboardEvent, combo: string): boolean {
 /** Whether what has the focus needs the key for itself. */
 function hasOwnUse({ target, key }: KeyboardEvent): boolean {
   if (!(target instanceof Element)) return false;
-  if (target.closest('input, textarea, select, [contenteditable]') !== null) return true;
+  if (target.closest('input, textarea, [contenteditable]') !== null) return true;
   return key === ' ' && target.closest('button, summary') !== null;
+}
+
+/** For this long after a letter, a browser adds the next ones to the name being typed in a menu. */
+const TYPING_MS = 1000;
+
+/**
+ * Whether a menu with the focus needs the key to choose one of its options: by
+ * moving through them, or by typing a name. `typing`: a name has been begun.
+ */
+function choosesFrom(menu: HTMLSelectElement, event: KeyboardEvent, typing: boolean): boolean {
+  if (event.ctrlKey || event.metaKey) return false;
+  if (!isPrintable(event)) return true;
+  const letter = event.key.toLowerCase();
+  return typing || [...menu.options].some(({ text }) => text.toLowerCase().startsWith(letter));
+}
+
+/** Space opens a menu: it is not part of a name. */
+function isPrintable({ key }: KeyboardEvent): boolean {
+  return key.length === 1 && key !== ' ';
 }
 
 /**

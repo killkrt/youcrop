@@ -2,7 +2,7 @@ import { access, chmod, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import type { Project } from '../shared/project.ts';
-import { fakeProgram, sampleVideo, tempDir, testApp } from './testing.ts';
+import { createProject, fakeProgram, sampleVideo, tempDir, testApp } from './testing.ts';
 import { ytDlpDownloader } from './yt-dlp.ts';
 
 const link = 'https://videos.example/watch/1';
@@ -60,13 +60,71 @@ test('the qualities are the picture sizes that browsers can play, best first', a
 });
 
 test.each([
-  ['a vertical video is measured across', [{ ...h264, width: 1080, height: 1920 }], [1080], 1080],
+  ['a vertical video', [{ ...h264, width: 1080, height: 1920 }], [1080], 1080],
+  ['a 4:3 video', [{ ...h264, width: 1440, height: 1080 }], [1080], 1080],
+  // The real sizes of https://www.youtube.com/watch?v=eRsGyueVLvQ.
+  ['a wide video', [256, 426, 640, 854, 1280, 1920, 2048].map((width, index) => ({ ...vp9, width, height: [128, 182, 272, 364, 546, 818, 872][index] })), [1152, 1080, 720, 480, 360, 240, 144], 1080],
+  ['a wide video larger than 1080p', [{ ...vp9, width: 2560, height: 1072 }, { ...h264, width: 1920, height: 804 }], [1440, 1080], 1080],
+  ['a video of unknown width', [{ ...h264, height: 720 }], [720], 720],
   ['only sizes above 1080p', [{ ...vp9, width: 3840, height: 2160 }], [2160], 2160],
   ['a plain file of unknown size', [{ ext: 'mp4' }], [null], null],
 ])('qualities of %s', async (_case, formats, qualities, defaultQuality) => {
   const app = await appWithVideo({ _type: 'video', title: 'Clip', formats });
 
   expect((await lookUp(app)).json()).toMatchObject({ link, qualities, defaultQuality });
+});
+
+/** Whether yt-dlp would take a format with a filter such as `bv*[height=720][width<=?1280]`. */
+function passes(format: Record<string, unknown>, filter: string): boolean {
+  return [...filter.matchAll(/\[(\w+)(<=|>=|<|>|=|~=)(\?)?([^\]]+)\]/g)].every(
+    ([, field, operator, orUnknown, value]) => {
+      const actual = format[field!];
+      if (actual === undefined) return orUnknown !== undefined;
+      if (operator === '~=') return new RegExp(value!.slice(1, -1)).test(String(actual));
+      const difference = Number(actual) - Number(value);
+      if (operator === '=') return difference === 0;
+      return (operator!.includes('=') && difference === 0) || (operator![0] === '<' ? difference < 0 : difference > 0);
+    },
+  );
+}
+
+/** The name of a size, then its width and height. */
+const sizes: [number, number | undefined, number][] = [
+  [1440, 2560, 1072],
+  [1152, 2048, 872],
+  [1080, 1920, 818],
+  [720, 1280, 546],
+  [480, 854, 364],
+  [144, 256, 128],
+  [1080, 1920, 1080],
+  [720, 1280, 720],
+  [480, 854, 480],
+  [1080, 1440, 1080],
+  [480, 640, 480],
+  [1080, 1080, 1080],
+  [1080, 1080, 1920],
+  [480, 480, 854],
+  [1080, 818, 1920],
+  [360, undefined, 360],
+];
+
+test.each(sizes)('of the quality %i, as in %s x %i, the download takes all formats and no other', async (name, width, height) => {
+  const seen = join(await tempDir(), 'selector');
+  const app = await appWithVideo(
+    { _type: 'video', title: 'Clip', formats: [{ ...h264, width, height }] },
+    `while [ $# -gt 0 ]; do [ "$1" = -f ] && printf %s "$2" > '${seen}.new'; shift; done
+    mv '${seen}.new' '${seen}'; exit 1`,
+  );
+  const { qualities } = (await lookUp(app)).json();
+  expect(qualities).toEqual([name]);
+
+  await app.inject({ method: 'POST', url: '/api/projects', payload: { link, quality: name } });
+
+  const selector = await vi.waitFor(() => readFile(seen, 'utf8'));
+  const taken = sizes.filter(([, width, height]) =>
+    selector.split('/').some((filter) => passes({ ...h264, width, height }, filter)),
+  );
+  expect(taken).toEqual(sizes.filter(([other]) => other === name));
 });
 
 test.each([
@@ -110,11 +168,6 @@ const twoFormats = {
 /** Shell lines that find the folder yt-dlp was told to write to. */
 const findFolder = `
   while [ $# -gt 0 ]; do [ "$1" = -P ] && dir="$2"; last="$1"; shift; done`;
-
-async function createProject(app: Awaited<ReturnType<typeof testApp>>): Promise<Project> {
-  const payload = { link, quality: 720 };
-  return (await app.inject({ method: 'POST', url: '/api/projects', payload })).json();
-}
 
 async function copyOf(app: Awaited<ReturnType<typeof testApp>>, { id }: Project) {
   return (await app.inject(`/api/projects/${id}`)).json<Project>().source.copy;
@@ -175,6 +228,23 @@ test('stopping the server stops yt-dlp and the programs it started', async () =>
   await app.close();
 
   await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow('ESRCH'));
+});
+
+test.each([
+  ['downloading', `echo 'ERROR: unable to write data: [Errno 28] No space left on device' >&2`],
+  ['joining picture and sound', `echo 'ERROR: Postprocessing: Error opening output files: No space left on device' >&2`],
+  ['saving the cookies', `echo 'OSError: [Errno 28] No space left on device' >&2`],
+])('a disk that fills up while yt-dlp is %s is told as such', async (_case, script) => {
+  const app = await appWithVideo(twoFormats, `${script}; exit 1`);
+
+  const project = await createProject(app);
+
+  await vi.waitFor(async () =>
+    expect(await copyOf(app, project)).toEqual({
+      status: 'failed',
+      message: 'The disk of the server is full',
+    }),
+  );
 });
 
 const cookies = `# Netscape HTTP Cookie File

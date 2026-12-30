@@ -13,7 +13,7 @@ beforeEach(() => {
 
 /** The script of a yt-dlp of this version. Asked to update, it runs `update`. */
 function ytDlp(version: string, update = 'exit 100'): string {
-  return `case "$1" in --version) echo ${version};; *) ${update};; esac`;
+  return `case " $* " in *" --version "*) echo ${version};; *) ${update};; esac`;
 }
 
 /** Shell lines that, like yt-dlp, replace the running program with another. */

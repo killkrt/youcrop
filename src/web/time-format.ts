@@ -4,10 +4,16 @@ import type { FrameRange } from '../shared/segments.ts';
 /** Writes a time in seconds as "1:02.345", or "1:01:02.345" from an hour up. */
 export function formatTime(seconds: number): string {
   const total = Math.round(seconds * 1000);
+  return `${formatDuration(total / 1000)}.${String(total % 1000).padStart(3, '0')}`;
+}
+
+/** Writes only the whole seconds, as in "1:02" or "1:01:02". */
+export function formatDuration(seconds: number): string {
+  const total = Math.floor(seconds);
   const two = (value: number) => String(value).padStart(2, '0');
-  const hours = Math.floor(total / 3_600_000);
-  const minutes = Math.floor(total / 60_000) % 60;
-  const rest = `${two(Math.floor(total / 1000) % 60)}.${String(total % 1000).padStart(3, '0')}`;
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total / 60) % 60;
+  const rest = two(total % 60);
   return hours > 0 ? `${hours}:${two(minutes)}:${rest}` : `${minutes}:${rest}`;
 }
 

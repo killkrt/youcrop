@@ -12,12 +12,14 @@ export class Playback {
   #video: HTMLVideoElement | null = null;
   /** The frame to go to as soon as the player ends the seek it is busy with. */
   #next: number | null = null;
+  /** Where the last seek went, in seconds. */
+  #landed: number | null = null;
 
   constructor(grid: FrameGrid) {
     this.#grid = grid;
   }
 
-  /** The player's element, for playing and pausing. To seek, use `seek`. */
+  /** The player's element, for playing and pausing. For the playhead, use the rest of this class. */
   get video(): HTMLVideoElement | null {
     return this.#video;
   }
@@ -30,6 +32,14 @@ export class Playback {
   /** The frame that will be on screen after playing for some more seconds. */
   frameIn(seconds: number): number {
     return this.#next ?? frameAt(this.#grid, (this.#video?.currentTime ?? 0) + seconds);
+  }
+
+  /**
+   * Whether the player has not moved since its last seek. It may not have drawn
+   * yet the frame it went to.
+   */
+  get justLanded(): boolean {
+    return this.#video !== null && this.#video.currentTime === this.#landed;
   }
 
   /**
@@ -94,6 +104,7 @@ export class Playback {
     const on = (event: string, listener: () => void) =>
       video.addEventListener(event, listener, { signal: off.signal });
 
+    on('seeking', () => void (this.#landed = video.currentTime));
     for (const event of ['loadedmetadata', 'timeupdate', 'seeking', 'seeked']) {
       on(event, this.#notify);
     }
@@ -128,6 +139,7 @@ export class Playback {
       cancelAnimationFrame(repaint);
       this.#video = null;
       this.#next = null;
+      this.#landed = null;
     };
   };
 

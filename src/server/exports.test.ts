@@ -1,34 +1,21 @@
 import { execFile } from 'node:child_process';
-import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, readFile, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import { expect, test, vi } from 'vitest';
 import type { Export, GifSize, NewExport } from '../shared/exports.ts';
-import type { Project } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
-import { fakeDownloader, fakeProgram, tempDir, testApp } from './testing.ts';
+import {
+  createProject,
+  createReadyProject,
+  fakeDownloader,
+  fakeProgram,
+  tempDir,
+  testApp,
+} from './testing.ts';
 
 const run = promisify(execFile);
-
-async function createProject(app: FastifyInstance): Promise<string> {
-  const payload = { link: 'https://videos.example/watch/1', quality: 720 };
-  const response = await app.inject({ method: 'POST', url: '/api/projects', payload });
-  return response.json<Project>().id;
-}
-
-/** A Project whose Source is there. Without a downloader: 2 seconds, 50 frames, with sound. */
-async function readyProject(app: FastifyInstance): Promise<string> {
-  const id = await createProject(app);
-  await vi.waitFor(
-    async () => {
-      const { source } = (await app.inject(`/api/projects/${id}`)).json<Project>();
-      expect(source.copy.status).toBe('ready');
-    },
-    { timeout: 4000 },
-  );
-  return id;
-}
 
 type Kind = Omit<NewExport, 'segments'>;
 
@@ -81,7 +68,7 @@ async function probeExport(app: FastifyInstance, projectId: string, exportId: st
 
 test('a video Export is one MP4 with only the Segments', async () => {
   const app = await testApp();
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
 
   const started = await postExport(app, id, [
     { start: 5, end: 15 },
@@ -177,7 +164,7 @@ const framesOf = (segments: Segment[]) =>
 /** Exports the Segments of a `numberedVideo` and tells what is in the file. */
 async function exportNumbered(video: string, segments: Segment[], frameRate = 25) {
   const app = await testApp({ downloader: downloaderOf(video) });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
   await postExport(app, id, segments);
   const made = await exportEnds(app, id);
   expect(made.state).toMatchObject({ status: 'ready' });
@@ -290,7 +277,7 @@ test('a Source with odd sizes gives an Export that plays everywhere', async () =
     ...['-pix_fmt', 'yuv444p', '-c:v', 'libvpx-vp9', path],
   ]);
   const app = await testApp({ downloader: downloaderOf(path) });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
 
   await postExport(app, id, [{ start: 0, end: 10 }]);
 
@@ -300,7 +287,7 @@ test('a Source with odd sizes gives an Export that plays everywhere', async () =
 
 test('an audio Export is one MP3 with only the sound of the Segments', async () => {
   const app = await testApp({ downloader: downloaderOf(await numberedVideo()) });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
 
   const started = await postExport(app, id, spread, { type: 'audio' });
 
@@ -321,7 +308,7 @@ test('an audio Export is one MP3 with only the sound of the Segments', async () 
 
 test('a Source without sound cannot be exported as audio, and the user is told why', async () => {
   const app = await testApp({ downloader: downloaderOf(await numberedVideo({ sound: null })) });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
 
   const response = await postExport(app, id, spread, { type: 'audio' });
 
@@ -343,7 +330,7 @@ test.each<[GifSize, number, number]>([
     ...['-f', 'lavfi', '-i', 'sine=duration=2', '-pix_fmt', 'yuv420p', path],
   ]);
   const app = await testApp({ downloader: downloaderOf(path) });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
 
   const segments = [
     { start: 5, end: 15 },
@@ -378,7 +365,7 @@ async function pictureTimes(file: string): Promise<number[]> {
 /** Exports the Segments of a `numberedVideo` as a GIF and tells what is in the file. */
 async function gifOfNumbered(video: string, segments: Segment[]) {
   const app = await testApp({ downloader: downloaderOf(video) });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
   await postExport(app, id, segments, { type: 'gif', gifSize: 'large' });
   const made = await exportEnds(app, id);
   expect(made.state).toMatchObject({ status: 'ready' });
@@ -431,7 +418,7 @@ test('a GIF Export of a single frame is a file too', async () => {
 
 test('a GIF Export without a known size is refused', async () => {
   const app = await testApp();
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
 
   const response = await postExport(app, id, [{ start: 0, end: 1 }], { type: 'gif' });
 
@@ -462,7 +449,7 @@ async function heldFfmpeg(step = 'pictures-') {
 test('an Export shows its progress, and later changes to the Segments do not touch it', async () => {
   const { ffmpegPath, started, letGo } = await heldFfmpeg();
   const app = await testApp({ ffmpegPath });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
   await postExport(app, id, [{ start: 0, end: 25 }]);
   await started();
 
@@ -482,7 +469,7 @@ test('an Export shows its progress, and later changes to the Segments do not tou
 test('a Project keeps all its Exports, newest first, after a restart too', async () => {
   const dataDir = await tempDir();
   const before = await testApp({ dataDir });
-  const id = await readyProject(before);
+  const id = await createReadyProject(before);
   await postExport(before, id, [{ start: 0, end: 5 }]);
   const first = await exportEnds(before, id);
   await postExport(before, id, [{ start: 0, end: 10 }]);
@@ -501,7 +488,7 @@ test('a Project keeps all its Exports, newest first, after a restart too', async
 test('Exports saved by the first versions are still listed, and can be retried', async () => {
   const dataDir = await tempDir();
   const before = await testApp({ dataDir });
-  const id = await readyProject(before);
+  const id = await createReadyProject(before);
   await before.close();
   const dataFile = join(dataDir, 'projects', id, 'project.json');
   const segments = [{ start: 0, end: 25 }];
@@ -533,7 +520,7 @@ test.each<[string, Segment[], string]>([
   ['Segments outside the Source', [{ start: 40, end: 51 }], 'A Segment must stay inside the Source'],
 ])('%s cannot be exported', async (_case, segments, message) => {
   const app = await testApp();
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
 
   const response = await postExport(app, id, segments);
 
@@ -549,14 +536,14 @@ test('there is nothing to export before the Source is there', async () => {
       signal.addEventListener('abort', () => reject(signal.reason));
     });
   const app = await testApp({ downloader: fakeDownloader({ download }) });
-  const id = await createProject(app);
+  const { id } = await createProject(app);
 
   expect((await postExport(app, id, [{ start: 0, end: 1 }])).statusCode).toBe(409);
 });
 
 test('an Export of an unknown type is refused', async () => {
   const app = await testApp();
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
 
   const response = await app.inject({
     method: 'POST',
@@ -575,7 +562,7 @@ test('a failed Export says so, leaves nothing behind, and can be retried', async
     `[ -f '${repaired}' ] && exec ffmpeg "$@"; echo 'No space left on device' >&2; exit 1`,
   );
   const app = await testApp({ dataDir, ffmpegPath });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
   await postExport(app, id, [{ start: 0, end: 25 }]);
 
   const failed = await exportEnds(app, id);
@@ -601,16 +588,16 @@ test('an Export cut short by a stop of the server is shown as failed and can be 
   const dataDir = await tempDir();
   const { ffmpegPath, started } = await heldFfmpeg();
   const before = await testApp({ dataDir, ffmpegPath });
-  const id = await readyProject(before);
+  const id = await createReadyProject(before);
   await postExport(before, id, [{ start: 0, end: 25 }]);
   await started();
   await before.close();
 
   const after = await testApp({ dataDir });
 
-  const [cut] = await listExports(after, id);
-  expect(cut!.state).toEqual({ status: 'failed', message: 'The Export was interrupted' });
-  await after.inject({ method: 'POST', url: `/api/projects/${id}/exports/${cut!.id}/retry` });
+  const [interrupted] = await listExports(after, id);
+  expect(interrupted!.state).toEqual({ status: 'failed', message: 'The Export was interrupted' });
+  await after.inject({ method: 'POST', url: `/api/projects/${id}/exports/${interrupted!.id}/retry` });
   expect((await exportEnds(after, id)).state).toMatchObject({ status: 'ready', duration: 1 });
 });
 
@@ -626,7 +613,7 @@ test.each<[string, Kind, string]>([
   const dataDir = await tempDir();
   const { ffmpegPath, started, letGo } = await heldFfmpeg(step);
   const app = await testApp({ dataDir, ffmpegPath });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
   const first = (await postExport(app, id, [{ start: 0, end: 25 }], kind)).json<Export>();
   const second = (await postExport(app, id, [{ start: 0, end: 50 }], kind)).json<Export>();
   await started();
@@ -666,16 +653,16 @@ test.each<[string, Kind, string]>([
   const dataDir = await tempDir();
   const { ffmpegPath, started } = await heldFfmpeg(step);
   const before = await testApp({ dataDir, ffmpegPath });
-  const id = await readyProject(before);
+  const id = await createReadyProject(before);
   await postExport(before, id, [{ start: 0, end: 25 }], kind);
   await started();
   await before.close();
 
   const after = await testApp({ dataDir });
 
-  const [cut] = await listExports(after, id);
-  expect(cut).toMatchObject({ ...kind, state: { message: 'The Export was interrupted' } });
-  await after.inject({ method: 'POST', url: `/api/projects/${id}/exports/${cut!.id}/retry` });
+  const [interrupted] = await listExports(after, id);
+  expect(interrupted).toMatchObject({ ...kind, state: { message: 'The Export was interrupted' } });
+  await after.inject({ method: 'POST', url: `/api/projects/${id}/exports/${interrupted!.id}/retry` });
   expect(await exportEnds(after, id)).toMatchObject({
     ...kind,
     state: { status: 'ready', duration: 1 },
@@ -685,7 +672,7 @@ test.each<[string, Kind, string]>([
 test('deleting an Export removes its file and leaves the others', async () => {
   const dataDir = await tempDir();
   const app = await testApp({ dataDir });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
   await postExport(app, id, [{ start: 0, end: 5 }]);
   const deleted = await exportEnds(app, id);
   await postExport(app, id, [{ start: 0, end: 5 }]);
@@ -700,6 +687,55 @@ test('deleting an Export removes its file and leaves the others', async () => {
   expect((await app.inject({ method: 'DELETE', url })).statusCode).toBe(404);
 });
 
+test('an Export whose end cannot be recorded leaves no file', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const dataDir = await tempDir();
+  const { ffmpegPath, started, letGo } = await heldFfmpeg();
+  const app = await testApp({ dataDir, ffmpegPath });
+  const id = await createReadyProject(app);
+  const { id: exportId } = (await postExport(app, id, [{ start: 0, end: 5 }])).json<Export>();
+  await started();
+  // In the way of the data file's next version.
+  const inTheWay = join(dataDir, 'projects', id, 'project.json.new');
+  await mkdir(inTheWay);
+  await letGo();
+
+  expect((await exportEnds(app, id)).state).toMatchObject({ status: 'failed' });
+
+  const files = () => readdir(join(dataDir, 'projects', id, 'exports'));
+  expect(await files()).toEqual([]);
+  await rmdir(inTheWay);
+  const url = `/api/projects/${id}/exports/${exportId}`;
+  expect((await app.inject({ method: 'DELETE', url })).statusCode).toBe(204);
+  expect(await files()).toEqual([]);
+});
+
+test('a file whose Export a killed server had not recorded yet is gone at the next start', async () => {
+  const dataDir = await tempDir();
+  const before = await testApp({ dataDir });
+  const id = await createReadyProject(before);
+  await postExport(before, id, [{ start: 0, end: 5 }]);
+  const kept = await exportEnds(before, id);
+  await postExport(before, id, [{ start: 0, end: 5 }]);
+  const unrecorded = await exportEnds(before, id);
+  await before.close();
+  // The data file as it was a moment before the end of the second one.
+  const dataFile = join(dataDir, 'projects', id, 'project.json');
+  const project = JSON.parse(await readFile(dataFile, 'utf8'));
+  project.exports[1].file = null;
+  await writeFile(dataFile, JSON.stringify(project));
+  const folder = join(dataDir, 'projects', id, 'exports');
+  await writeFile(join(folder, 'notes.txt'), 'by the user');
+
+  const after = await testApp({ dataDir });
+
+  expect(await listExports(after, id)).toMatchObject([
+    { id: unrecorded.id, state: { status: 'failed', message: 'The Export was interrupted' } },
+    { id: kept.id, state: { status: 'ready' } },
+  ]);
+  expect((await readdir(folder)).sort()).toEqual([`${kept.id}.mp4`, 'notes.txt'].sort());
+});
+
 test.each([
   ['the Export', (id: string, exportId: string) => `/api/projects/${id}/exports/${exportId}`],
   ['its Project', (id: string) => `/api/projects/${id}`],
@@ -707,7 +743,7 @@ test.each([
   const dataDir = await tempDir();
   const { ffmpegPath, started } = await heldFfmpeg();
   const app = await testApp({ dataDir, ffmpegPath });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
   const { id: exportId } = (await postExport(app, id, [{ start: 0, end: 5 }])).json<Export>();
   await started();
 
@@ -734,7 +770,7 @@ test.each([
   const app = await testApp({
     downloader: fakeDownloader({ inspect: async () => ({ ...video, title }) }),
   });
-  const id = await readyProject(app);
+  const id = await createReadyProject(app);
   await postExport(app, id, [{ start: 0, end: 1 }]);
   const { id: exportId } = await exportEnds(app, id);
 

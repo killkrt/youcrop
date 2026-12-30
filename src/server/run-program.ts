@@ -4,7 +4,7 @@ import { text } from 'node:stream/consumers';
 
 export interface RunOptions {
   env?: NodeJS.ProcessEnv;
-  signal: AbortSignal;
+  signal?: AbortSignal;
   /** Called with each line of the standard output, as it comes. */
   onLine(line: string): void;
 }
@@ -21,7 +21,7 @@ export async function runProgram(
   args: string[],
   { env = process.env, signal, onLine }: RunOptions,
 ): Promise<{ exitCode: number | null; stderr: string }> {
-  signal.throwIfAborted();
+  signal?.throwIfAborted();
   // Detached: it leads a process group of its own, which can be stopped as a whole.
   const child = spawn(program, args, { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const lines = createInterface({ input: child.stdout }).on('line', onLine);
@@ -31,7 +31,7 @@ export async function runProgram(
     killGroup(child.pid, 'SIGTERM');
     killTimer = setTimeout(() => killGroup(child.pid, 'SIGKILL'), KILL_AFTER_MS);
   };
-  signal.addEventListener('abort', stop);
+  signal?.addEventListener('abort', stop);
   try {
     const [exitCode, stderr] = await Promise.all([
       new Promise<number | null>((resolve, reject) => {
@@ -40,10 +40,10 @@ export async function runProgram(
       text(child.stderr),
       new Promise((resolve) => lines.on('close', resolve)),
     ]);
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
     return { exitCode, stderr };
   } finally {
-    signal.removeEventListener('abort', stop);
+    signal?.removeEventListener('abort', stop);
     clearTimeout(killTimer);
   }
 }

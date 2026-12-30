@@ -1,8 +1,7 @@
 import { copyFile, mkdir, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { readYtDlpVersion } from './programs.ts';
-import { runProgram } from './run-program.ts';
 import { WorkDirs } from './work-dirs.ts';
+import { readYtDlpVersion, runYtDlp, type YtDlpRun } from './yt-dlp-program.ts';
 
 /** Where yt-dlp takes new versions from. */
 export type UpdateChannel = 'stable' | 'nightly';
@@ -36,7 +35,7 @@ export async function updateYtDlp({
   let best = { path: ytDlpPath, version: 'an unknown version' };
   try {
     return await new WorkDirs(dataDir).use(async (workDir) => {
-      const versionOf = (path: string) => readYtDlpVersion(path, { tempDir: workDir, signal });
+      const versionOf = (path: string) => readYtDlpVersion(path, { workDir, signal });
       const [bundledVersion, keptVersion] = await Promise.all([versionOf(ytDlpPath), versionOf(kept)]);
       if (bundledVersion !== null) best = { path: ytDlpPath, version: bundledVersion };
       if (keptVersion !== null && isNewer(keptVersion, bundledVersion)) {
@@ -67,17 +66,11 @@ export async function updateYtDlp({
 async function runUpdate(
   ytDlpPath: string,
   channel: UpdateChannel,
-  { workDir, signal }: { workDir: string; signal: AbortSignal },
+  run: YtDlpRun,
 ): Promise<void> {
-  const args = ['--ignore-config', '--no-plugin-dirs', '--socket-timeout', '10'];
-  const { exitCode, stderr } = await runProgram(ytDlpPath, [...args, '--update-to', channel], {
-    env: { ...process.env, TMPDIR: workDir },
-    signal,
-    onLine: () => {},
-  });
-  if (exitCode === 0) return;
-  const error = stderr.split('\n').findLast((line) => line.startsWith('ERROR: '));
-  throw new Error(error?.slice('ERROR: '.length) ?? `yt-dlp ended with code ${exitCode}`);
+  const args = ['--socket-timeout', '10', '--update-to', channel];
+  const { exitCode, error } = await runYtDlp(ytDlpPath, args, run);
+  if (exitCode !== 0) throw new Error(error ?? `yt-dlp ended with code ${exitCode}`);
 }
 
 /** Versions are dates, and nightly ones add a time: 2026.12.22.232701. */

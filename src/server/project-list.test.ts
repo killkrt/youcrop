@@ -2,34 +2,13 @@ import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promis
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import type { ListedProject, Project } from '../shared/project.ts';
-import { fakeProgram, tempDir, testApp } from './testing.ts';
-
-const newProject = { link: 'https://videos.example/watch/1', quality: 720 };
-
-async function createProject(app: FastifyInstance): Promise<string> {
-  const response = await app.inject({ method: 'POST', url: '/api/projects', payload: newProject });
-  expect(response.statusCode).toBe(201);
-  return response.json<Project>().id;
-}
+import type { ListedProject } from '../shared/project.ts';
+import { createReadyProject, fakeProgram, tempDir, testApp } from './testing.ts';
 
 async function listProjects(app: FastifyInstance): Promise<ListedProject[]> {
   const response = await app.inject('/api/projects');
   expect(response.statusCode).toBe(200);
   return response.json();
-}
-
-/** Creates a Project and waits until its Source copy is there. */
-async function createReadyProject(app: FastifyInstance): Promise<string> {
-  const id = await createProject(app);
-  await vi.waitFor(
-    async () => {
-      const project = (await listProjects(app)).find((project) => project.id === id);
-      expect(project?.source.copy.status).toBe('ready');
-    },
-    { timeout: 4000 },
-  );
-  return id;
 }
 
 test('without Projects the list is empty', async () => {
