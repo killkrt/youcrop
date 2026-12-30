@@ -34,7 +34,13 @@ export function exportRoutes(app: FastifyInstance, exportJobs: ExportJobs): void
     },
   );
 
-  /** Makes a failed Export again. */
+  app.post<{ Params: ExportParams }>(
+    '/api/projects/:id/exports/:exportId/cancel',
+    (request): Promise<Export> =>
+      exportJobs.cancel(request.params.id, request.params.exportId),
+  );
+
+  /** Makes a failed or cancelled Export again. */
   app.post<{ Params: ExportParams }>(
     '/api/projects/:id/exports/:exportId/retry',
     async (request, reply): Promise<Export> => {

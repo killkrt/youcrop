@@ -74,7 +74,7 @@ test('deleting a Project first stops its download and waits for its end', async 
   expect(await readdir(join(dataDir, '.youcrop-tmp'))).toEqual([]);
 });
 
-test('deleting a Project leaves the downloads of the others running', async () => {
+test('deleting a Project leaves the downloads of the others alone', async () => {
   const signals: AbortSignal[] = [];
   const downloader = fakeDownloader({
     download: ({ signal }) => {
@@ -85,12 +85,17 @@ test('deleting a Project leaves the downloads of the others running', async () =
     },
   });
   const app = await testApp({ downloader });
-  const deleted = await createProject(app);
+  const running = await createProject(app);
+  const waiting = await createProject(app);
   await createProject(app);
+  await vi.waitFor(() => expect(signals).toHaveLength(1));
+
+  expect((await deleteProject(app, waiting)).statusCode).toBe(204);
+  expect(signals.map((signal) => signal.aborted)).toEqual([false]);
+
+  // Then it is the turn of the one left: the deleted one never starts.
+  await deleteProject(app, running);
   await vi.waitFor(() => expect(signals).toHaveLength(2));
-
-  await deleteProject(app, deleted);
-
   expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
 });
 

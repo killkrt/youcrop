@@ -1,7 +1,7 @@
-import { useState } from 'react';
 import type { Export, ExportType } from '../shared/exports.ts';
 import type { Segment } from '../shared/segments.ts';
-import { createExport, deleteExport, exportFileUrl, messageOf, retryExport } from './api.ts';
+import { ActionButton } from './ActionButton.tsx';
+import { cancelExport, createExport, deleteExport, exportFileUrl, retryExport } from './api.ts';
 import { DeleteButton } from './DeleteButton.tsx';
 import { formatSize } from './size-format.ts';
 import { formatTime } from './time-format.ts';
@@ -34,7 +34,7 @@ export function Exports({ projectId, segments }: ExportsProps) {
       <ul className="exports" aria-label="Exports">
         {exports.map((item) => (
           <li key={item.id}>
-            <ExportView projectId={projectId} item={item} onRetried={reload} />
+            <ExportView projectId={projectId} item={item} onChanged={reload} />
             <DeleteButton
               question="Delete this Export and its file?"
               onDelete={async () => {
@@ -52,14 +52,35 @@ export function Exports({ projectId, segments }: ExportsProps) {
 interface ExportViewProps {
   projectId: string;
   item: Export;
-  onRetried(): void;
+  /** The Export was cancelled or retried. */
+  onChanged(): void;
 }
 
-function ExportView({ projectId, item, onRetried }: ExportViewProps) {
+function ExportView({ projectId, item, onChanged }: ExportViewProps) {
   const { id, type, createdAt, state } = item;
   const name = TYPE_NAMES[type];
   const date = new Date(createdAt).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
 
+  const cancelButton = (
+    <ActionButton
+      key="cancel"
+      label="Cancel the Export"
+      onAction={async () => {
+        await cancelExport(projectId, id);
+        onChanged();
+      }}
+    />
+  );
+
+  if (state.status === 'waiting') {
+    return (
+      <div>
+        {name} · {date}
+        <p>Waiting for another Export to end…</p>
+        {cancelButton}
+      </div>
+    );
+  }
   if (state.status === 'running') {
     const { progress } = state;
     return (
@@ -68,19 +89,25 @@ function ExportView({ projectId, item, onRetried }: ExportViewProps) {
         <p>{progress === null ? 'Exporting…' : `Exporting: ${Math.floor(progress * 100)}%`}</p>
         <progress aria-label="Export progress" value={progress ?? undefined} />
         <p>You can close this page: the Export goes on.</p>
+        {cancelButton}
       </div>
     );
   }
-  if (state.status === 'failed') {
+  if (state.status === 'failed' || state.status === 'cancelled') {
     return (
       <div>
         {name} · {date}
-        <p>The Export failed: {state.message}</p>
+        <p>
+          {state.status === 'failed'
+            ? `The Export failed: ${state.message}`
+            : 'The Export was cancelled.'}
+        </p>
         <ActionButton
+          key="retry"
           label="Retry the Export"
           onAction={async () => {
             await retryExport(projectId, id);
-            onRetried();
+            onChanged();
           }}
         />
       </div>
@@ -93,37 +120,5 @@ function ExportView({ projectId, item, onRetried }: ExportViewProps) {
         Download
       </a>
     </div>
-  );
-}
-
-interface ActionButtonProps {
-  label: string;
-  disabled?: boolean;
-  onAction(): Promise<void>;
-}
-
-/** Asks the server for something, once at a time, and shows its refusal. */
-function ActionButton({ label, disabled = false, onAction }: ActionButtonProps) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const act = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await onAction();
-    } catch (reason) {
-      setError(messageOf(reason));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <>
-      <button type="button" onClick={act} disabled={disabled || busy}>
-        {label}
-      </button>
-      {error !== null && <p role="alert">{error}</p>}
-    </>
   );
 }

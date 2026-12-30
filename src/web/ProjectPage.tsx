@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Project } from '../shared/project.ts';
-import { fetchProject, messageOf, retryDownload, ServerError } from './api.ts';
+import { cancelDownload, fetchProject, messageOf, retryDownload, ServerError } from './api.ts';
 import { ProjectEditor } from './ProjectEditor.tsx';
 import { segmentSaver } from './segment-saver.ts';
 import { SourceDownload } from './SourceDownload.tsx';
@@ -17,6 +17,7 @@ export function ProjectPage({ id }: { id: string }) {
       {project !== null && (
         <SourceView
           project={project}
+          onCancel={async () => setProject(await cancelDownload(project.id))}
           onRetry={async () => setProject(await retryDownload(project.id))}
         />
       )}
@@ -24,17 +25,24 @@ export function ProjectPage({ id }: { id: string }) {
   );
 }
 
-function SourceView({ project, onRetry }: { project: Project; onRetry(): Promise<void> }) {
-  const { copy } = project.source;
-  if (copy.status === 'ready') return <ProjectEditor project={project} media={copy.media} />;
-  return <SourceDownload copy={copy} onRetry={onRetry} />;
+interface SourceViewProps {
+  project: Project;
+  onCancel(): Promise<void>;
+  onRetry(): Promise<void>;
 }
 
-/** The Project as the server has it, read again and again while its Source downloads. */
+function SourceView({ project, onCancel, onRetry }: SourceViewProps) {
+  const { copy } = project.source;
+  if (copy.status === 'ready') return <ProjectEditor project={project} media={copy.media} />;
+  return <SourceDownload copy={copy} onCancel={onCancel} onRetry={onRetry} />;
+}
+
+/** The Project as the server has it, read again and again until its download ends. */
 function useProject(id: string) {
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const settled = project !== null && project.source.copy.status !== 'downloading';
+  const settled =
+    project !== null && !['waiting', 'downloading'].includes(project.source.copy.status);
 
   useEffect(() => {
     if (settled) return;

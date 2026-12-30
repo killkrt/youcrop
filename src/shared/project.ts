@@ -44,11 +44,17 @@ export interface Source {
 /** The server's copy of the Source. Only a ready one can be played. */
 export type SourceCopy =
   | {
+      /** Another download is running. */
+      status: 'waiting';
+    }
+  | {
       status: 'downloading';
       /** From 0 to 1, or null while it is not known. */
       progress: number | null;
     }
   | { status: 'ready'; media: Media }
+  /** By the user. */
+  | { status: 'cancelled' }
   | { status: 'failed'; message: string };
 
 /** One of the answers of `GET /api/projects`, which has the newest first. */

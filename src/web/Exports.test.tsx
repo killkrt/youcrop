@@ -120,6 +120,38 @@ test('a failed Export says why and can be retried', async () => {
   expect(screen.queryByText(/The disk of the server is full/)).not.toBeInTheDocument();
 });
 
+test('a waiting Export says so, then shows its progress', async () => {
+  const server = await openProject([exportWith('e1', { status: 'waiting' })]);
+  expect(await screen.findByText('Waiting for another Export to end…')).toBeVisible();
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+
+  server.exports = [exportWith('e1', { status: 'running', progress: 0.1 })];
+
+  expect(await screen.findByText('Exporting: 10%', {}, { timeout: 2000 })).toBeVisible();
+});
+
+test.each<ExportState>([{ status: 'waiting' }, { status: 'running', progress: 0.4 }])(
+  'an Export can be cancelled while $status, and retried',
+  async (state) => {
+    const become = (state: ExportState) => () => {
+      server.exports = [exportWith('e1', state)];
+      return server.exports[0];
+    };
+    const server = await openProject([exportWith('e1', state)], {
+      answers: {
+        'POST /api/projects/p1/exports/e1/cancel': become({ status: 'cancelled' }),
+        'POST /api/projects/p1/exports/e1/retry': become({ status: 'waiting' }),
+      },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel the Export' }));
+
+    expect(await screen.findByText('The Export was cancelled.')).toBeVisible();
+    await click('Retry the Export');
+    expect(await screen.findByText('Waiting for another Export to end…')).toBeVisible();
+  },
+);
+
 test('an Export is deleted only after a confirmation', async () => {
   const server = await openProject([exportWith('e2', ready), exportWith('e1', ready)], {
     answers: {

@@ -17,12 +17,15 @@ export function projectRoutes(app: FastifyInstance, options: ProjectRoutesOption
   const { downloads, exportJobs, links, projects } = options;
 
   // The Exports have their own route: a page asks for them over and over while one runs.
-  const toProject = ({ exports: _exports, ...stored }: StoredProject): Project => ({
+  const toProject = (
+    { exports: _exports, ...stored }: StoredProject,
+    before?: ReturnType<SourceDownloads['states']>,
+  ): Project => ({
     ...stored,
     source: {
       link: stored.source.link,
       quality: stored.source.quality,
-      copy: downloads.stateOf(stored),
+      copy: downloads.stateOf(stored, before),
     },
   });
 
@@ -49,10 +52,11 @@ export function projectRoutes(app: FastifyInstance, options: ProjectRoutesOption
   );
 
   app.get('/api/projects', async (): Promise<ListedProject[]> => {
+    const before = downloads.states();
     const list = await projects.list();
     return Promise.all(
       list.map(async (stored) => ({
-        ...toProject(stored),
+        ...toProject(stored, before),
         ...(await projects.contents(stored.id)),
       })),
     );
@@ -60,7 +64,10 @@ export function projectRoutes(app: FastifyInstance, options: ProjectRoutesOption
 
   app.get<{ Params: { id: string } }>(
     '/api/projects/:id',
-    async (request): Promise<Project> => toProject(await projects.read(request.params.id)),
+    async (request): Promise<Project> => {
+      const before = downloads.states();
+      return toProject(await projects.read(request.params.id), before);
+    },
   );
 
   app.delete<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
@@ -73,19 +80,19 @@ export function projectRoutes(app: FastifyInstance, options: ProjectRoutesOption
     reply.code(204);
   });
 
-  /** Retries a failed download. */
+  /** Retries a failed or cancelled download. */
   app.post<{ Params: { id: string } }>(
     '/api/projects/:id/download',
     async (request, reply): Promise<Project> => {
-      const { id } = request.params;
-      const { source } = await projects.read(id);
-      if (source.media !== null) throw new HttpError(409, 'The Source is already here');
-      // Forget the old reason: if the server stops now, it is no longer the right one.
-      const project = await projects.setDownloadError(id, null);
-      if (!downloads.start(project)) throw new HttpError(409, 'The download is already running');
+      const project = await downloads.retry(request.params.id);
       reply.code(202);
       return toProject(project);
     },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/projects/:id/download/cancel',
+    async (request): Promise<Project> => toProject(await downloads.cancel(request.params.id)),
   );
 
   app.get<{ Params: { id: string } }>('/api/projects/:id/source', (request, reply) => {

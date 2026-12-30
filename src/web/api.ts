@@ -44,6 +44,10 @@ export function retryDownload(id: string): Promise<Project> {
   return request('POST', `${projectUrl(id)}/download`);
 }
 
+export function cancelDownload(id: string): Promise<Project> {
+  return request('POST', `${projectUrl(id)}/download/cancel`);
+}
+
 /** Goes through even if the page is left meanwhile. */
 export function saveSegments(id: string, segments: readonly Segment[]): Promise<SegmentList> {
   const list: SegmentList = { segments };
@@ -64,6 +68,10 @@ export function createExport(projectId: string, newExport: NewExport): Promise<E
 
 export function retryExport(projectId: string, exportId: string): Promise<Export> {
   return request('POST', `${exportsUrl(projectId)}/${exportId}/retry`);
+}
+
+export function cancelExport(projectId: string, exportId: string): Promise<Export> {
+  return request('POST', `${exportsUrl(projectId)}/${exportId}/cancel`);
 }
 
 export function deleteExport(projectId: string, exportId: string): Promise<void> {

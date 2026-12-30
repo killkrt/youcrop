@@ -46,7 +46,7 @@ export function ProjectList() {
   );
 }
 
-/** The list as the server has it, read again while a Source downloads or the server is away. */
+/** The list as the server has it, read again while a Source downloads or waits, or the server is away. */
 function useProjects() {
   const [projects, setProjects] = useState<ListedProject[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +63,9 @@ function useProjects() {
         if (!current) return;
         setProjects(projects);
         setError(null);
-        again = projects.some(({ source }) => source.copy.status === 'downloading');
+        again = projects.some(({ source }) =>
+          ['waiting', 'downloading'].includes(source.copy.status),
+        );
       } catch (reason) {
         if (!current) return;
         setError(messageOf(reason));
@@ -85,6 +87,8 @@ function useProjects() {
 function sourceLabel({ source: { copy } }: ListedProject): string {
   if (copy.status === 'ready') return formatDuration(copy.media.duration);
   if (copy.status === 'failed') return 'Download failed';
+  if (copy.status === 'cancelled') return 'Download cancelled';
+  if (copy.status === 'waiting') return 'Waiting to download';
   return copy.progress === null
     ? 'Downloading…'
     : `Downloading: ${Math.floor(copy.progress * 100)}%`;

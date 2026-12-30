@@ -103,6 +103,17 @@ The table `shortcuts` in `ProjectEditor.tsx` holds every shortcut of the page: a
 - Sound is always stereo at 48 kHz. The comments in `cut.ts` name the ffmpeg 9.1 bugs it works around: try the tests again after an ffmpeg upgrade.
 - The tests in `exports.test.ts` use a video whose pictures show their own number and whose sound changes level at each frame, so they check exactly what is kept.
 
+## Jobs
+
+A download and an Export are jobs (`src/server/jobs.ts`). A `Jobs` is a queue that runs one job at a time, in order of arrival. `app.ts` makes two, so one download and one Export can run together. Looking up a link is not a job and never waits.
+
+- Jobs live in memory and go on when the page closes. Each one records its result in the Project's data file.
+- The data file never says that a job is waiting or running. After a restart, clean or not, an Export or a download with no result is therefore shown as failed, and can be retried. Nothing restarts on its own.
+- A cancelled job is shown as cancelled, also after a restart, and can be retried like a failed one. The cancellation is recorded before the job is stopped; a job that ends in that very moment keeps its result.
+- A retry goes to the end of the queue. A waiting Export keeps the Segments it was asked with.
+- A job writes only in a temporary folder (`WorkDirs.use`) and moves its finished file into the Project as its last step.
+- Deleting a Project or an Export first stops its jobs, waiting ones included, and waits for their end (`Jobs.stop`).
+
 ## Data folder
 
 | Path | Content |
@@ -116,9 +127,7 @@ The table `shortcuts` in `ProjectEditor.tsx` holds every shortcut of the page: a
 
 Nothing is written outside this folder, not even temporary files. yt-dlp also unpacks itself there while it runs, so the folder must not be on a disk mounted with `noexec`. Run only one server on a data folder.
 
-A long task is a job (`src/server/jobs.ts`). Jobs live in memory and go on when the page closes; each one records its result in the Project's data file.
-
-Deleting a Project first stops its jobs and waits for their end (`Jobs.stop`), then removes the folder. A Project whose data file is damaged is left out of the list, and the server log names it; deleting its folder by hand is safe.
+A Project whose data file is damaged is left out of the list, and the server log names it; deleting its folder by hand is safe.
 
 ## yt-dlp in the image
 

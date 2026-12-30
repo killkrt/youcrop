@@ -4,7 +4,7 @@ import { fetchExports, messageOf, ServerError } from './api.ts';
 
 const REFRESH_MS = 1000;
 
-/** The Project's Exports as the server has them, read again while one runs or the server is away. */
+/** The Project's Exports as the server has them, read again while one runs or waits, or the server is away. */
 export function useExports(projectId: string) {
   const [exports, setExports] = useState<Export[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +21,7 @@ export function useExports(projectId: string) {
         if (!current) return;
         setExports(exports);
         setError(null);
-        again = exports.some(({ state }) => state.status === 'running');
+        again = exports.some(({ state }) => ['waiting', 'running'].includes(state.status));
       } catch (reason) {
         if (!current) return;
         setError(messageOf(reason));

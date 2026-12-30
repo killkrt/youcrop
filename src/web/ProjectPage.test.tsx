@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test } from 'vitest';
-import type { Project } from '../shared/project.ts';
+import type { Project, SourceCopy } from '../shared/project.ts';
 import { App } from './App.tsx';
 import { failure, fakeServer, projectWith, readyCopy } from './testing.ts';
 
@@ -40,6 +40,61 @@ test('a failed download shows the reason and can be retried', async () => {
 
   expect(await screen.findByText('Downloading the Source…')).toBeVisible();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('a waiting download says so, then starts on its own', async () => {
+  let project: Project = projectWith({ status: 'waiting' });
+  fakeServer({ 'GET /api/projects/p1': () => project });
+  render(<App />);
+  expect(await screen.findByText('Waiting for another download to end…')).toBeVisible();
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+
+  project = projectWith({ status: 'downloading', progress: 0.1 });
+
+  expect(
+    await screen.findByText('Downloading the Source: 10%', undefined, { timeout: 3000 }),
+  ).toBeVisible();
+});
+
+test.each<SourceCopy>([{ status: 'waiting' }, { status: 'downloading', progress: 0.4 }])(
+  'a download can be cancelled while $status, and retried',
+  async (copy) => {
+    let project: Project = projectWith(copy);
+    fakeServer({
+      'GET /api/projects/p1': () => project,
+      'POST /api/projects/p1/download/cancel': () => {
+        project = projectWith({ status: 'cancelled' });
+        return project;
+      },
+      'POST /api/projects/p1/download': () => {
+        project = projectWith({ status: 'waiting' });
+        return project;
+      },
+    });
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel the download' }));
+
+    expect(await screen.findByText('The download was cancelled.')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry the download' }));
+    expect(await screen.findByText('Waiting for another download to end…')).toBeVisible();
+  },
+);
+
+test('a download that cannot be cancelled says why', async () => {
+  fakeServer({
+    'GET /api/projects/p1': projectWith({ status: 'downloading', progress: null }),
+    'POST /api/projects/p1/download/cancel': () => {
+      throw new TypeError('Failed to fetch');
+    },
+  });
+  render(<App />);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Cancel the download' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Cannot reach the server');
+  expect(screen.getByRole('button', { name: 'Cancel the download' })).toBeEnabled();
 });
 
 test('a lost connection is told, and the page recovers on its own', async () => {
