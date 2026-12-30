@@ -162,10 +162,10 @@ export class ExportJobs {
     stored: StoredExport,
     before?: ReadonlyMap<string, JobState>,
   ): Export {
-    const { id, type, gifSize, createdAt } = stored;
+    const { id, type, gifSize, createdAt, segments } = stored;
     const key = jobKey(projectId, id);
     const job = this.#options.jobs.get(key) ?? before?.get(key);
-    return { id, type, gifSize, createdAt, state: stateOf(stored, job) };
+    return { id, type, gifSize, createdAt, segments, state: stateOf(stored, job) };
   }
 }
 

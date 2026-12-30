@@ -6,12 +6,19 @@ export type ExportType = 'video' | 'audio' | 'gif';
 /** How large a GIF is: see `GIF_WIDTHS`. */
 export type GifSize = 'small' | 'medium' | 'large';
 
-/** One of the answers of `GET /api/projects/:id/exports`, which has the newest first. */
-export interface Export {
-  id: string;
+/** What the user chooses for an Export, besides the Segments. */
+export interface ExportSettings {
   type: ExportType;
   /** Only a GIF has it. */
   gifSize?: GifSize;
+}
+
+/**
+ * One of the answers of `GET /api/projects/:id/exports`, which has the
+ * newest first. The Segments are the ones it was asked with.
+ */
+export interface Export extends ExportSettings, SegmentList {
+  id: string;
   /** When the user asked for it, in ISO 8601. */
   createdAt: string;
   state: ExportState;
@@ -43,8 +50,4 @@ export type ExportState =
  * Body of `POST /api/projects/:id/exports`. It carries the Segments that the
  * user sees: the ones saved in the Project may be a moment behind.
  */
-export interface NewExport extends SegmentList {
-  type: ExportType;
-  /** Only a GIF has it. */
-  gifSize?: GifSize;
-}
+export interface NewExport extends ExportSettings, SegmentList {}

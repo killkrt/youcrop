@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useEffectEvent, useRef } from 'react';
+import { Icon } from './Icon.tsx';
 
 /** One line of the page's table of shortcuts. */
 export interface Shortcut {
@@ -53,8 +54,11 @@ export function useShortcuts(shortcuts: readonly Shortcut[]): void {
 /** What the user can press, always in sight. */
 export function ShortcutList({ shortcuts }: { shortcuts: readonly Shortcut[] }) {
   return (
-    <section>
-      <h2>Keyboard shortcuts</h2>
+    <section className="panel">
+      <h2 className="panel-title">
+        <Icon name="keyboard" />
+        Keyboard shortcuts
+      </h2>
       <dl className="shortcuts">
         {shortcuts.map(({ keys, does }) => (
           <div key={does}>
@@ -115,10 +119,15 @@ function matches(event: KeyboardEvent, combo: string): boolean {
   );
 }
 
+/** What a browser's own player acts on. */
+const PLAYER_KEYS = [' ', 'ArrowLeft', 'ArrowRight'];
+
 /** Whether what has the focus needs the key for itself. */
 function hasOwnUse({ target, key }: KeyboardEvent): boolean {
   if (!(target instanceof Element)) return false;
   if (target.closest('input, textarea, [contenteditable]') !== null) return true;
+  // A player other than the one of the Source.
+  if (PLAYER_KEYS.includes(key) && target.closest('[data-own-keys]') !== null) return true;
   return key === ' ' && target.closest('button, summary') !== null;
 }
 

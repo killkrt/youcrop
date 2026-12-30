@@ -7,19 +7,21 @@ import {
   deleteSegment,
   type EdgeMove,
   moveEdge,
+  replaceSegments,
   type Segment,
   type SegmentEdit,
 } from '../shared/segments.ts';
+import { EditControls } from './EditControls.tsx';
 import { Exports } from './Exports.tsx';
 import { MarkControls } from './MarkControls.tsx';
 import { Playback } from './playback.ts';
 import { Player } from './Player.tsx';
+import { usePreview } from './preview.ts';
 import { PreviewControls } from './PreviewControls.tsx';
 import { SegmentsList } from './SegmentsList.tsx';
 import { type Shortcut, ShortcutList, useShortcuts } from './shortcuts.tsx';
 import { StepControls } from './StepControls.tsx';
 import { Timeline } from './Timeline.tsx';
-import { UndoControls } from './UndoControls.tsx';
 import { useMarks } from './use-marks.ts';
 import { useSegments } from './use-segments.ts';
 
@@ -27,6 +29,7 @@ import { useSegments } from './use-segments.ts';
 export function ProjectEditor({ project, media }: { project: Project; media: Media }) {
   const [playback] = useState(() => new Playback(media));
   const { segments, change, undo, redo, saveError, saveAgain } = useSegments(project);
+  const preview = usePreview(playback, segments);
   const { marks, range, markStart, markEnd, clear } = useMarks();
   /** Why the last thing the user tried is not allowed. */
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -75,30 +78,37 @@ export function ProjectEditor({ project, media }: { project: Project; media: Med
   return (
     <>
       <Player projectId={project.id} playback={playback} />
-      <PreviewControls playback={playback} segments={segments} />
       <Timeline
         media={media}
         playback={playback}
         segments={segments}
         marks={marks}
         onMoveEdge={onMoveEdge}
-      />
-      <StepControls playback={playback} />
-      <MarkControls
-        media={media}
-        marks={marks}
-        onMarkStart={onMarkStart}
-        onMarkEnd={onMarkEnd}
-        onCreateSegment={
-          range && (() => changeWithRange((segments) => addSegment(segments, range, frameCount(media))))
-        }
-        onCarve={
-          range === null || 'refused' in carve(segments, range)
-            ? null
-            : () => changeWithRange((segments) => carve(segments, range))
-        }
-      />
-      <UndoControls onUndo={undoStep} onRedo={redoStep} />
+      >
+        <PreviewControls preview={preview} available={segments.length > 0} />
+      </Timeline>
+      <div className="panel toolbar">
+        <StepControls playback={playback} />
+        <MarkControls
+          media={media}
+          marks={marks}
+          onMarkStart={onMarkStart}
+          onMarkEnd={onMarkEnd}
+        />
+        <EditControls
+          onCreateSegment={
+            range &&
+            (() => changeWithRange((segments) => addSegment(segments, range, frameCount(media))))
+          }
+          onCarve={
+            range === null || 'refused' in carve(segments, range)
+              ? null
+              : () => changeWithRange((segments) => carve(segments, range))
+          }
+          onUndo={undoStep}
+          onRedo={redoStep}
+        />
+      </div>
       {refusal !== null && <p role="alert">{refusal}</p>}
       {saveError !== null && (
         <p role="alert">
@@ -115,10 +125,21 @@ export function ProjectEditor({ project, media }: { project: Project; media: Med
         onDelete={(index) => {
           setRefusal(change((segments) => deleteSegment(segments, index)));
         }}
+        onPlay={preview.startOne}
         onMoveEdge={onMoveEdge}
       />
-      <Exports projectId={project.id} media={media} segments={segments} />
-      <ShortcutList shortcuts={shortcuts} />
+      <div className="columns">
+        <Exports
+          projectId={project.id}
+          media={media}
+          playback={playback}
+          segments={segments}
+          onRestoreSegments={(restored) => {
+            setRefusal(change(() => replaceSegments(restored, frameCount(media))));
+          }}
+        />
+        <ShortcutList shortcuts={shortcuts} />
+      </div>
     </>
   );
 }

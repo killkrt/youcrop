@@ -11,7 +11,7 @@ export interface PlayerProps {
 export function Player({ projectId, playback }: PlayerProps) {
   const [broken, setBroken] = useState(false);
   return (
-    <section>
+    <section className="player-frame">
       <video
         ref={playback.attach}
         className="player"

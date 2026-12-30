@@ -21,7 +21,7 @@ The act of removing a time range from inside a Segment, which splits it into two
 _Avoid_: Hole, remove segment, delete, cut
 
 **Preview**:
-Playback of only the Segments, in time order, to check the result before making an Export.
+Playback of only the Segments, in time order, or of a single one, to check the result before making an Export.
 _Avoid_: Dry run, test render
 
 **Export**:

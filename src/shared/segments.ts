@@ -63,6 +63,11 @@ export function deleteSegment(segments: readonly Segment[], index: number): Segm
   return { segments: segments.toSpliced(index, 1) };
 }
 
+/** Puts other Segments in place of all the ones there are. */
+export function replaceSegments(segments: readonly Segment[], frameCount: number): SegmentEdit {
+  return checked(segments, frameCount);
+}
+
 /** One of the two edges of the Segment at a position in the time order. */
 export interface SegmentEdge {
   index: number;
@@ -167,7 +172,7 @@ function historyAt(states: History['states'], position: number): History {
   };
 }
 
-function sameSegments(some: readonly Segment[], others: readonly Segment[]): boolean {
+export function sameSegments(some: readonly Segment[], others: readonly Segment[]): boolean {
   return (
     some.length === others.length &&
     some.every(({ start, end }, i) => start === others[i]?.start && end === others[i]?.end)

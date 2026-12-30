@@ -1,4 +1,5 @@
 import { HomePage } from './HomePage.tsx';
+import { Icon } from './Icon.tsx';
 import { Link, usePath } from './navigation.tsx';
 import { ProjectPage } from './ProjectPage.tsx';
 
@@ -11,8 +12,11 @@ export function App() {
         <HomePage />
       ) : (
         <>
-          <nav>
-            <Link to="/">youcrop</Link>
+          <nav className="topbar">
+            <Link to="/">
+              <Icon name="scissors" />
+              youcrop
+            </Link>
           </nav>
           <ProjectPage key={projectId} id={projectId} />
         </>
