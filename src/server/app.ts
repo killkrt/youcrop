@@ -1,6 +1,7 @@
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { ServerStatus } from '../shared/status.ts';
+import { CookiesFile } from './cookies-file.ts';
 import type { Downloader } from './downloader.ts';
 import { Jobs } from './jobs.ts';
 import { LinkLookup, linkRoutes } from './links.ts';
@@ -18,6 +19,7 @@ export interface AppOptions {
   ytDlpPath: string;
   ffmpegPath: string;
   ffprobePath: string;
+  cookiesFile: string | null;
   downloader: Downloader;
 }
 
@@ -25,6 +27,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   // A page that is playing keeps its connection open: do not wait for it when closing.
   const app = Fastify({ forceCloseConnections: true });
   const { downloader, ffprobePath } = options;
+  const cookies = new CookiesFile(options.cookiesFile);
   const workDirs = new WorkDirs(options.dataDir);
   const projects = new ProjectStore(options.dataDir);
   const jobs = new Jobs();
@@ -35,11 +38,12 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.addHook('onClose', () => jobs.stopAll());
 
   app.get('/api/status', async (): Promise<ServerStatus> => {
-    const [ytDlpVersion, ffmpegVersion] = await Promise.all([
-      readYtDlpVersion(options.ytDlpPath),
+    const [ytDlpVersion, ffmpegVersion, cookiesStatus] = await Promise.all([
+      workDirs.use((tempDir) => readYtDlpVersion(options.ytDlpPath, { tempDir })),
       readFfmpegVersion(options.ffmpegPath),
+      cookies.status(),
     ]);
-    return { ytDlpVersion, ffmpegVersion };
+    return { ytDlpVersion, ffmpegVersion, cookies: cookiesStatus };
   });
 
   linkRoutes(app, links);

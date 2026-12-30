@@ -1,10 +1,14 @@
+import { rm } from 'node:fs/promises';
 import type { LinkedVideo, Quality } from '../shared/project.ts';
+import type { CookiesStatus } from '../shared/status.ts';
+import { CookiesFile } from './cookies-file.ts';
 import { DownloadError, type Downloader, type DownloadRequest } from './downloader.ts';
 import { runProgram } from './run-program.ts';
 
 export interface YtDlpOptions {
   ytDlpPath: string;
   ffmpegPath: string;
+  cookiesFile: string | null;
 }
 
 const INSPECT_TIMEOUT_MS = 90_000;
@@ -87,10 +91,12 @@ function formatSelector(quality: Quality): string {
 
 /** Runs yt-dlp to its end. Throws a DownloadError with the reason when it fails. */
 async function runYtDlp(
-  { ytDlpPath, ffmpegPath }: YtDlpOptions,
+  { ytDlpPath, ffmpegPath, cookiesFile }: YtDlpOptions,
   args: string[],
   run: Pick<DownloadRequest, 'workDir' | 'signal'> & { onLine(line: string): void },
 ): Promise<void> {
+  const cookies = new CookiesFile(cookiesFile);
+  const cookiesCopy = await cookies.copyInto(run.workDir);
   const commonArgs = [
     // Only what is written here counts, whatever is set up on this machine.
     ...['--ignore-config', '--no-plugin-dirs'],
@@ -98,27 +104,55 @@ async function runYtDlp(
     ...['--no-js-runtimes', '--js-runtimes', `node:${process.execPath}`],
     ...['--socket-timeout', '15', '--no-playlist'],
     ...(ffmpegPath.includes('/') ? ['--ffmpeg-location', ffmpegPath] : []),
+    ...(cookiesCopy === null ? [] : ['--cookies', cookiesCopy]),
   ];
   const { exitCode, stderr } = await runProgram(ytDlpPath, [...commonArgs, ...args], {
     // Temporary files too stay in the data folder.
     env: { ...process.env, TMPDIR: run.workDir },
     signal: run.signal,
     onLine: run.onLine,
-  }).catch((error: unknown) => {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      throw new DownloadError('yt-dlp cannot be run on the server');
-    }
-    if ((error as Error).name === 'TimeoutError') {
-      throw new DownloadError('The site took too long to answer');
-    }
-    throw error;
-  });
-  if (exitCode !== 0) throw new DownloadError(readReason(stderr));
+  })
+    .catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new DownloadError('yt-dlp cannot be run on the server');
+      }
+      if ((error as Error).name === 'TimeoutError') {
+        throw new DownloadError('The site took too long to answer');
+      }
+      throw error;
+    })
+    .finally(() => cookiesCopy !== null && rm(cookiesCopy, { force: true }));
+  if (exitCode !== 0) {
+    // Nothing else of `stderr` may be shown or logged: it can quote the cookies file.
+    const error = stderr.split('\n').findLast((line) => line.startsWith('ERROR: ')) ?? '';
+    throw new DownloadError(readSignInReason(error, await cookies.status()) ?? readReason(error));
+  }
 }
 
-/** The last error yt-dlp wrote, without what only makes sense on a command line. */
-function readReason(stderr: string): string {
-  const line = stderr.split('\n').findLast((line) => line.startsWith('ERROR: ')) ?? '';
+/** What to tell when the site wants to know who is asking, or null when it is something else. */
+function readSignInReason(error: string, cookies: CookiesStatus): string | null {
+  // An account of one's own rarely opens a private video, whatever yt-dlp suggests.
+  if (error.includes('Private video')) return null;
+  // YouTube writes a curly apostrophe in "you're": look only at the words after it.
+  const check = error.includes('not a bot')
+    ? ', to check that you are not a bot'
+    : error.includes('confirm your age')
+      ? ', to check your age'
+      : /\bsign in\b|Use --cookies/i.test(error)
+        ? ''
+        : null;
+  return check === null ? null : `The site asks for a sign-in${check}. ${COOKIES_ADVICE[cookies]}`;
+}
+
+const COOKIES_ADVICE: Record<CookiesStatus, string> = {
+  none: 'To download it, give youcrop a cookies file: set YOUCROP_COOKIES as explained in docs/cookies.md',
+  loaded:
+    'The cookies file did not help: its cookies may have expired, so export them again as explained in docs/cookies.md',
+  unusable: 'The cookies file cannot be used: see docs/cookies.md for what it must look like',
+};
+
+/** The error without what only makes sense on a command line. */
+function readReason(line: string): string {
   const reason = line
     .replace(/^ERROR: (\[[^\]]+\] ([^\s:]+: )?)?/, '')
     .replace(/\s*(Use --|\(caused by|; please report this issue).*$/, '');

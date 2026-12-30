@@ -21,6 +21,8 @@ These settings belong to the machine, not to the project. Copy `.env.example` to
 | --- | --- | --- |
 | `YOUCROP_DATA` | Host folder that holds the app's data, as an absolute path | a Docker volume named `youcrop_data` |
 | `YOUCROP_PORT` | Port of the page on the host | `3000` |
+| `YOUCROP_COOKIES` | Cookies file for sites that ask for a sign-in, as an absolute path: see [cookies.md](cookies.md) | none |
+| `YOUCROP_YTDLP_UPDATE` | Where yt-dlp updates itself from at start: `nightly`, `stable` or `off` | `nightly` |
 
 The app runs as user id 1000 inside the container. On a Linux host, that user must be able to write to the folder (`sudo chown 1000:1000 /path/to/folder`). If the folder is not writable the container stops at once and `docker compose logs` says why.
 
@@ -43,14 +45,16 @@ npm run dev:web       # page with live reload, in a second terminal
 
 ## Server settings
 
-The server reads these environment variables. The image already sets the first three.
+The server reads these environment variables. The last column is what the image sets.
 
 | Variable | Meaning | Default | In the image |
 | --- | --- | --- | --- |
 | `HOST` | Address to listen on | `127.0.0.1` | `0.0.0.0` |
 | `PORT` | Port to listen on | `3000` | `3000` |
 | `DATA_DIR` | Data folder, created if missing | `./data` | `/data` |
-| `YTDLP_PATH` | yt-dlp program | `yt-dlp` | |
+| `YTDLP_PATH` | yt-dlp program | `yt-dlp` | `/opt/yt-dlp/yt-dlp` |
+| `YTDLP_UPDATE` | Channel to update yt-dlp from at start: `nightly`, `stable` or `off`. Needs `YTDLP_PATH` to be a path, not just a name | `off` | `nightly` |
+| `COOKIES_FILE` | Cookies file, used if it is there | | `/config/cookies.txt` |
 | `FFMPEG_PATH` | ffmpeg program | `ffmpeg` | |
 | `FFPROBE_PATH` | ffprobe program, part of ffmpeg | `ffprobe` | |
 
@@ -80,6 +84,7 @@ Packages used only by the page go in `devDependencies`: Vite bundles them, and t
 | --- | --- |
 | `projects/<id>/project.json` | The Project's data |
 | `projects/<id>/source.mp4` | The Source copy, there only once its download has ended |
+| `.youcrop-yt-dlp/<channel>` | The updated yt-dlp program, kept for the next start. Safe to delete while the server is stopped |
 | `.youcrop-tmp/` | Partial downloads and other temporary files, emptied when the server starts |
 
 Nothing is written outside this folder, not even temporary files. yt-dlp also unpacks itself there while it runs, so the folder must not be on a disk mounted with `noexec`. Run only one server on a data folder.
@@ -88,6 +93,15 @@ A long task is a job (`src/server/jobs.ts`). Jobs live in memory and go on when 
 
 ## yt-dlp in the image
 
-The image holds the standalone yt-dlp build for its architecture (arm64 or amd64). It lives in `/opt/yt-dlp`, owned by the app's user, so `yt-dlp -U` can update it in place. YouTube also needs a JavaScript runtime: the server tells yt-dlp to use the Node it runs on itself.
+The image holds the standalone yt-dlp build for its architecture (arm64 or amd64), in `/opt/yt-dlp`. YouTube also needs a JavaScript runtime: the server tells yt-dlp to use the Node it runs on itself.
 
 To bundle another version, change `YTDLP_VERSION` in the `Dockerfile`.
+
+### Updates
+
+YouTube changes often and breaks old versions of yt-dlp, so the server updates it at every start, before the page opens (`src/server/yt-dlp-update.ts`). To update a running app, use `docker compose restart`. `docker compose logs` tells what happened, and the page shows the version in use.
+
+- **The bundled yt-dlp never changes.** A copy is updated, and used only if it then runs. It is kept in the data folder, so the next start needs a download only when there is something newer.
+- **A failed update does not stop the app.** It goes on with the newest version it already has. All of this may delay the start by about a minute at most.
+
+The default channel is `nightly`. yt-dlp [recommends it for regular users](https://github.com/yt-dlp/yt-dlp/blob/2026.12.12/README.md#update): fixes for YouTube arrive there within days, while a stable version comes out about once a month. The price is that a nightly version can bring a new bug. In that case set `YOUCROP_YTDLP_UPDATE` to `stable`, or to `off` for the bundled version.

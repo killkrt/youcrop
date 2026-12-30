@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
-import type { ServerStatus } from '../shared/status.ts';
+import type { CookiesStatus, ServerStatus } from '../shared/status.ts';
 import { fetchStatus } from './api.ts';
+
+const COOKIES_TEXT: Record<CookiesStatus, string> = {
+  none: 'No cookies file',
+  loaded: 'Cookies file loaded',
+  unusable: 'Cookies file cannot be used',
+};
 
 export function StatusPanel() {
   const [status, setStatus] = useState<ServerStatus | null>(null);
@@ -18,6 +24,7 @@ export function StatusPanel() {
       <ul>
         <li>yt-dlp {status.ytDlpVersion ?? 'not found'}</li>
         <li>ffmpeg {status.ffmpegVersion ?? 'not found'}</li>
+        <li>{COOKIES_TEXT[status.cookies]}</li>
       </ul>
     </section>
   );

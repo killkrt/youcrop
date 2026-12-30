@@ -6,3 +6,6 @@
 !src
 **/*.test.ts
 **/*.test.tsx
+# Never in the image, wherever they are.
+**/.env*
+**/*cookies*.txt
