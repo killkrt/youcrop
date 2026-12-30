@@ -79,7 +79,7 @@ test('a new Project is named after the video and downloads its Source', async ()
   });
 });
 
-test('a Project is one folder with its data file and the Source copy', async () => {
+test('a Project is one folder with its data file, the Source copy and a thumbnail', async () => {
   const dataDir = await tempDir();
   const app = await testApp({ dataDir });
 
@@ -87,7 +87,11 @@ test('a Project is one folder with its data file and the Source copy', async () 
   await copyBecomes(app, id, { status: 'ready' });
 
   const folder = join(dataDir, 'projects', id);
-  expect((await readdir(folder)).sort()).toEqual(['project.json', 'source.mp4']);
+  expect((await readdir(folder)).sort()).toEqual([
+    'project.json',
+    'source.mp4',
+    'thumbnail.jpg',
+  ]);
   expect(await readFile(join(folder, 'source.mp4'))).toEqual(await sampleVideo());
   expect(await readFile(join(folder, 'project.json'), 'utf8')).toContain('Surfing at dawn');
 });

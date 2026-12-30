@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { NewProject, Project } from '../shared/project.ts';
+import type { ListedProject, NewProject, Project } from '../shared/project.ts';
 import { HttpError } from './http-error.ts';
 import { type LinkLookup, linkSchema } from './links.ts';
 import type { ProjectStore, StoredProject } from './project-store.ts';
@@ -45,10 +45,29 @@ export function projectRoutes(app: FastifyInstance, options: ProjectRoutesOption
     },
   );
 
+  app.get('/api/projects', async (): Promise<ListedProject[]> => {
+    const list = await projects.list();
+    return Promise.all(
+      list.map(async (stored) => ({
+        ...toProject(stored),
+        ...(await projects.contents(stored.id)),
+      })),
+    );
+  });
+
   app.get<{ Params: { id: string } }>(
     '/api/projects/:id',
     async (request): Promise<Project> => toProject(await projects.read(request.params.id)),
   );
+
+  app.delete<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
+    const { id } = request.params;
+    await downloads.stop(id);
+    await projects.delete(id);
+    // A retry asked in the meantime may have started a new one, now without a Project.
+    await downloads.stop(id);
+    reply.code(204);
+  });
 
   /** Retries a failed download. */
   app.post<{ Params: { id: string } }>(
@@ -67,6 +86,11 @@ export function projectRoutes(app: FastifyInstance, options: ProjectRoutesOption
 
   app.get<{ Params: { id: string } }>('/api/projects/:id/source', (request, reply) => {
     const { folder, file } = projects.sourceCopy(request.params.id);
+    return reply.sendFile(file, folder);
+  });
+
+  app.get<{ Params: { id: string } }>('/api/projects/:id/thumbnail', (request, reply) => {
+    const { folder, file } = projects.thumbnail(request.params.id);
     return reply.sendFile(file, folder);
   });
 }

@@ -26,13 +26,20 @@ export interface AppOptions {
 export function buildApp(options: AppOptions): FastifyInstance {
   // A page that is playing keeps its connection open: do not wait for it when closing.
   const app = Fastify({ forceCloseConnections: true });
-  const { downloader, ffprobePath } = options;
+  const { downloader, ffmpegPath, ffprobePath } = options;
   const cookies = new CookiesFile(options.cookiesFile);
   const workDirs = new WorkDirs(options.dataDir);
-  const projects = new ProjectStore(options.dataDir);
+  const projects = new ProjectStore(options.dataDir, workDirs);
   const jobs = new Jobs();
   const links = new LinkLookup(downloader, workDirs);
-  const downloads = new SourceDownloads({ downloader, ffprobePath, jobs, projects, workDirs });
+  const downloads = new SourceDownloads({
+    downloader,
+    ffmpegPath,
+    ffprobePath,
+    jobs,
+    projects,
+    workDirs,
+  });
 
   app.addHook('onReady', () => workDirs.clear());
   app.addHook('onClose', () => jobs.stopAll());
@@ -46,7 +53,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     return { ytDlpVersion, ffmpegVersion, cookies: cookiesStatus };
   });
 
-  linkRoutes(app, links);
+  linkRoutes(app, { links, projects });
   projectRoutes(app, { downloads, links, projects });
 
   app.register(fastifyStatic, { root: options.webDir });
