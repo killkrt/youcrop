@@ -5,6 +5,7 @@ import type { ExportType, GifSize } from '../shared/exports.ts';
 import type { Media, Quality } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
 import { HttpError } from './http-error.ts';
+import type { StoredEnd } from './stored-job.ts';
 import type { WorkDirs } from './work-dirs.ts';
 
 /** The content of a Project's data file. */
@@ -19,18 +20,14 @@ export interface StoredProject {
   exports: readonly StoredExport[];
 }
 
-export interface StoredSource {
+export interface StoredSource extends StoredEnd {
   link: string;
   quality: Quality;
   /** Facts about the Source copy, or null until there is one. */
   media: Media | null;
-  /** Why the last download failed, or null. */
-  error: string | null;
-  /** Whether the user cancelled the last download. */
-  cancelled?: boolean;
 }
 
-export interface StoredExport {
+export interface StoredExport extends StoredEnd {
   id: string;
   type: ExportType;
   /** Only a GIF has it. */
@@ -40,10 +37,6 @@ export interface StoredExport {
   segments: readonly Segment[];
   /** Facts about the finished file, or null until there is one. Its size is in bytes. */
   file: { name: string; duration: number; size: number } | null;
-  /** Why making it failed, or null. */
-  error: string | null;
-  /** Whether the user cancelled it. */
-  cancelled?: boolean;
 }
 
 const DATA_FILE = 'project.json';

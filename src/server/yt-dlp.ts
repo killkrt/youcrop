@@ -2,6 +2,7 @@ import { rm } from 'node:fs/promises';
 import type { LinkedVideo, Quality } from '../shared/project.ts';
 import type { CookiesStatus } from '../shared/status.ts';
 import { CookiesFile } from './cookies-file.ts';
+import { DISK_FULL, isDiskFull } from './disk-full.ts';
 import { DownloadError, type Downloader, type DownloadRequest } from './downloader.ts';
 import { runProgram } from './run-program.ts';
 
@@ -148,6 +149,8 @@ async function runYtDlp(
     })
     .finally(() => cookiesCopy !== null && rm(cookiesCopy, { force: true }));
   if (exitCode !== 0) {
+    // Looked for everywhere: yt-dlp does not catch all of its own errors.
+    if (isDiskFull(stderr)) throw new DownloadError(DISK_FULL);
     // Nothing else of `stderr` may be shown or logged: it can quote the cookies file.
     const error = stderr.split('\n').findLast((line) => line.startsWith('ERROR: ')) ?? '';
     throw new DownloadError(readSignInReason(error, await cookies.status()) ?? readReason(error));

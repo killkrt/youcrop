@@ -1,9 +1,9 @@
 import type { SourceCopy } from '../shared/project.ts';
 import { DownloadError, type Downloader } from './downloader.ts';
-import { HttpError } from './http-error.ts';
 import type { Jobs, JobState } from './jobs.ts';
 import { makeThumbnail, probeMp4 } from './media.ts';
-import type { ProjectStore, StoredProject } from './project-store.ts';
+import type { ProjectStore, StoredProject, StoredSource } from './project-store.ts';
+import { cancelJob, retryJob, runRecorded, type StoredJob } from './stored-job.ts';
 import type { WorkDirs } from './work-dirs.ts';
 
 /** The ones that Chrome, Safari and Firefox all play inside an MP4. */
@@ -30,9 +30,9 @@ export class SourceDownloads {
   /** Starts the download, or puts it in the queue, unless it is already there. */
   start({ id, source }: StoredProject): boolean {
     const { downloader, ffmpegPath, ffprobePath, jobs, projects, workDirs } = this.#options;
-    return jobs.start(id, async ({ signal, onProgress }) => {
-      try {
-        await workDirs.use(async (workDir) => {
+    return jobs.start(id, ({ signal, onProgress }) =>
+      runRecorded(this.#job(id), signal, () =>
+        workDirs.use(async (workDir) => {
           const { link, quality } = source;
           const file = await downloader.download({ link, quality, workDir, signal, onProgress });
           const { media, videoCodec } = await probeMp4(ffprobePath, file);
@@ -44,32 +44,19 @@ export class SourceDownloads {
           const { duration } = media;
           const thumbnail = await makeThumbnail(ffmpegPath, { file, duration, workDir, signal });
           await projects.addSourceCopy(id, { file, media, thumbnail });
-        });
-      } catch (error) {
-        // Stopped on purpose: that is not an outcome to record.
-        if (signal.aborted) return;
-        const message = messageFor(error);
-        await projects.updateSource(id, (source) => ({
-          ...source,
-          error: message,
-          cancelled: false,
-        }));
-      }
-    });
+        }),
+      ),
+    );
   }
 
   /** Starts a failed or cancelled download again, at the end of the queue. */
-  async retry(id: string): Promise<StoredProject> {
-    const { jobs, projects } = this.#options;
-    const inQueue = () => new HttpError(409, 'The download is already running or waiting');
-    const project = await projects.updateSource(id, (source) => {
-      if (source.media !== null) throw new HttpError(409, 'The Source is already here');
-      if (jobs.get(id) !== undefined) throw inQueue();
-      // Forget how the last one ended: if the server stops now, that is no longer right.
-      return { ...source, error: null, cancelled: false };
+  retry(id: string): Promise<StoredProject> {
+    return retryJob(this.#job(id), {
+      isDone: ({ media }) => media !== null,
+      done: 'The Source is already here',
+      inQueue: 'The download is already running or waiting',
+      start: (project) => this.start(project),
     });
-    if (!this.start(project)) throw inQueue();
-    return project;
   }
 
   /**
@@ -77,13 +64,8 @@ export class SourceDownloads {
    * not, stays as it is.
    */
   async cancel(id: string): Promise<StoredProject> {
-    const { jobs, projects } = this.#options;
-    // Recorded first: once the job is gone, only this tells it from an interrupted one.
-    const { source } = await projects.updateSource(id, (source) =>
-      jobs.get(id) === undefined ? source : { ...source, cancelled: true },
-    );
-    if (source.cancelled) await jobs.stop(id);
-    return projects.read(id);
+    await cancelJob(this.#job(id));
+    return this.#options.projects.read(id);
   }
 
   /** Stops the Project's download, running or waiting, and waits until it has ended. */
@@ -113,10 +95,9 @@ export class SourceDownloads {
     // Neither done, nor in the queue, nor failed: the server stopped in the meantime.
     return { status: 'failed', message: source.error ?? 'The download was interrupted' };
   }
-}
 
-function messageFor(error: unknown): string {
-  if (error instanceof DownloadError) return error.message;
-  console.error('A download failed:', error);
-  return 'Something went wrong on the server; its log has the details';
+  #job(id: string): StoredJob<StoredSource> {
+    const { jobs, projects } = this.#options;
+    return { jobs, key: id, update: (change) => projects.updateSource(id, change) };
+  }
 }

@@ -149,6 +149,19 @@ test('a failed download gives the reason and can be retried', async () => {
   await copyBecomes(app, id, { status: 'ready' });
 });
 
+test('a download that finds the disk full says so', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const download = async () => {
+    // As Node says it.
+    throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+  };
+  const app = await testApp({ downloader: fakeDownloader({ download }) });
+
+  const { id } = await createProject(app);
+
+  await copyBecomes(app, id, { status: 'failed', message: 'The disk of the server is full' });
+});
+
 test('a file that browsers cannot play counts as a failed download', async () => {
   const download = async ({ workDir }: DownloadRequest) => {
     const path = join(workDir, 'video.mp4');

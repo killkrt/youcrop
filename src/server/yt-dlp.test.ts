@@ -235,6 +235,23 @@ test('stopping the server stops yt-dlp and the programs it started', async () =>
   await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow('ESRCH'));
 });
 
+test.each([
+  ['downloading', `echo 'ERROR: unable to write data: [Errno 28] No space left on device' >&2`],
+  ['joining picture and sound', `echo 'ERROR: Postprocessing: Error opening output files: No space left on device' >&2`],
+  ['saving the cookies', `echo 'OSError: [Errno 28] No space left on device' >&2`],
+])('a disk that fills up while yt-dlp is %s is told as such', async (_case, script) => {
+  const app = await appWithVideo(twoFormats, `${script}; exit 1`);
+
+  const project = await createProject(app);
+
+  await vi.waitFor(async () =>
+    expect(await copyOf(app, project)).toEqual({
+      status: 'failed',
+      message: 'The disk of the server is full',
+    }),
+  );
+});
+
 const cookies = `# Netscape HTTP Cookie File
 .videos.example\tTRUE\t/\tTRUE\t0\tsession\tmade-up-secret
 `;
