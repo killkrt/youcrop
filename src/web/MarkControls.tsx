@@ -9,11 +9,13 @@ export interface MarkControlsProps {
   onMarkEnd(): void;
   /** Null until a range is marked. */
   onCreateSegment: (() => void) | null;
+  /** Null until a range with some Segment in it is marked. */
+  onCarve: (() => void) | null;
 }
 
 /** Marks a range at the playhead, and says what to do with it. */
 export function MarkControls(props: MarkControlsProps) {
-  const { media, marks, onMarkStart, onMarkEnd, onCreateSegment } = props;
+  const { media, marks, onMarkStart, onMarkEnd, onCreateSegment, onCarve } = props;
   const timeText = (frame: number | null) =>
     frame === null ? 'not marked' : formatTime(timeOf(media, frame));
   return (
@@ -32,6 +34,14 @@ export function MarkControls(props: MarkControlsProps) {
         disabled={onCreateSegment === null}
       >
         Create Segment
+      </button>
+      <button
+        type="button"
+        title="Remove the marked range from the Segments"
+        onClick={onCarve ?? undefined}
+        disabled={onCarve === null}
+      >
+        Carve
       </button>
     </div>
   );

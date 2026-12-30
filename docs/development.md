@@ -84,6 +84,8 @@ Packages used only by the page go in `devDependencies`: Vite bundles them, and t
 - Marking an end keeps the frame on screen: the stored `end` is the next frame.
 - `src/shared/segments.ts` holds the rules. The page uses them for every change, and the server checks what it receives with the same rules.
 - In the page, `playback.ts` is the only way to read or move the playhead, and `change` in `use-segments.ts` the only way to change the Segments. `segment-saver.ts` saves each change.
+- Every `change` can be undone. The history is in `use-segments.ts`, lives as long as the Project page is open, and follows the rules in `segments.ts`. Undoing and redoing save like any other change.
+- A Carve removes the marked range from every Segment it reaches, so one range can shorten two Segments and remove those between them.
 
 ## Data folder
 
