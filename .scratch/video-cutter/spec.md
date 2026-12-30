@@ -54,7 +54,7 @@ A personal web app. I paste a link, the server downloads the video, I watch it i
 - **Storage**: one folder per Project inside the data volume, holding a data file, the Source copy, and the Exports (ADR-0002). Listing Projects reads the folders. Project name is the video title.
 - **Segment model**: a Project starts with no Segments. Only Segments exist on the timeline; everything outside them is left out. Segments never overlap and have a minimum length of one frame. An edit that would create an overlap is not allowed: a dragged edge stops at the neighbouring Segment, and a new Segment cannot be completed across an existing one.
 - **Marking**: the user marks a range with start and end at the playhead. A marked range becomes a Segment, or is used to Carve.
-- **Carve**: removes the marked range from the Segment that contains it, leaving zero, one, or two Segments. It leaves no object behind.
+- **Carve**: removes the marked range from every Segment it reaches: a Segment that contains it is split in two, one reached in part is shortened, and one covered whole is removed. It leaves no object behind.
 - **Undo/redo**: covers every Segment change, lives in the page, and is lost on reload.
 - **Saving**: every Segment change is saved to the server automatically; there is no Save button.
 - **Preview**: done in the browser by skipping between Segments; small hesitations at joins are accepted.
