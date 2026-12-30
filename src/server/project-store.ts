@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Media, Quality } from '../shared/project.ts';
 import { HttpError } from './http-error.ts';
+import type { WorkDirs } from './work-dirs.ts';
 
 /** The content of a Project's data file. */
 export interface StoredProject {
@@ -21,14 +22,17 @@ export interface StoredProject {
 
 const DATA_FILE = 'project.json';
 const SOURCE_FILE = 'source.mp4';
+const THUMBNAIL_FILE = 'thumbnail.jpg';
 
 /** The Projects on disk: one folder each, named by id (ADR-0002). */
 export class ProjectStore {
   readonly #root: string;
+  readonly #workDirs: WorkDirs;
   #lastUpdate: Promise<unknown> = Promise.resolve();
 
-  constructor(dataDir: string) {
+  constructor(dataDir: string, workDirs: WorkDirs) {
     this.#root = join(dataDir, 'projects');
+    this.#workDirs = workDirs;
   }
 
   async create(video: { title: string; link: string; quality: Quality }): Promise<StoredProject> {
@@ -48,9 +52,40 @@ export class ProjectStore {
     try {
       return JSON.parse(await readFile(join(this.folder(id), DATA_FILE), 'utf8'));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw notFound();
+      if (isMissing(error)) throw notFound();
       throw error;
     }
+  }
+
+  /**
+   * Every Project, newest first. One that cannot be read is left out and
+   * logged, so that it does not take the others with it.
+   */
+  async list(): Promise<StoredProject[]> {
+    const names = await readdir(this.#root).catch((error: unknown) => {
+      // The folder comes with the first Project.
+      if (isMissing(error)) return [];
+      throw error;
+    });
+    const projects = await Promise.all(names.filter(isId).map((id) => this.#readSound(id)));
+    return projects
+      .filter((project) => project !== null)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  /** What the Project's folder holds, all subfolders included. Sizes are in bytes. */
+  async contents(id: string): Promise<{ diskSpace: number; hasThumbnail: boolean }> {
+    const folder = this.folder(id);
+    // What went away in the meantime, or cannot be read, counts as nothing.
+    const names = await readdir(folder, { recursive: true }).catch((): string[] => []);
+    const sizes = names.map((name) =>
+      stat(join(folder, name)).then(
+        (file) => (file.isFile() ? file.size : 0),
+        () => 0,
+      ),
+    );
+    const diskSpace = (await Promise.all(sizes)).reduce((total, size) => total + size, 0);
+    return { diskSpace, hasThumbnail: names.includes(THUMBNAIL_FILE) };
   }
 
   /** Updates run one after the other, so none is lost. */
@@ -64,8 +99,12 @@ export class ProjectStore {
     return update;
   }
 
-  /** Moves a finished file into the Project as its Source copy. */
-  async addSourceCopy(id: string, file: string, media: Media): Promise<void> {
+  /** Moves finished files into the Project: its Source copy and, if there is one, its thumbnail. */
+  async addSourceCopy(
+    id: string,
+    { file, media, thumbnail }: { file: string; media: Media; thumbnail: string | null },
+  ): Promise<void> {
+    if (thumbnail !== null) await rename(thumbnail, join(this.folder(id), THUMBNAIL_FILE));
     await rename(file, join(this.folder(id), SOURCE_FILE));
     await this.update(id, (project) => ({
       ...project,
@@ -77,15 +116,47 @@ export class ProjectStore {
     return this.update(id, (project) => ({ ...project, source: { ...project.source, error } }));
   }
 
+  /**
+   * Removes the Project's folder. It leaves the Projects in one step, before
+   * its files go one by one: a crash never leaves half a Project behind.
+   * Stop the Project's jobs first.
+   */
+  async delete(id: string): Promise<void> {
+    const folder = this.folder(id);
+    await this.#workDirs.use(async (workDir) => {
+      await rename(folder, join(workDir, 'project')).catch((error: unknown) => {
+        throw isMissing(error) ? notFound() : error;
+      });
+    });
+  }
+
   /** The Source copy's folder and file name. The file is there only once `media` is. */
   sourceCopy(id: string): { folder: string; file: string } {
     return { folder: this.folder(id), file: SOURCE_FILE };
   }
 
+  /** The thumbnail's folder and file name. Not every Project has the file. */
+  thumbnail(id: string): { folder: string; file: string } {
+    return { folder: this.folder(id), file: THUMBNAIL_FILE };
+  }
+
   /** Ids come from the outside: only a well-formed one may become a path. */
   folder(id: string): string {
-    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) throw notFound();
+    if (!isId(id)) throw notFound();
     return join(this.#root, id);
+  }
+
+  /** The Project, or null when its data file is missing or damaged. */
+  async #readSound(id: string): Promise<StoredProject | null> {
+    try {
+      const project = await this.read(id);
+      if (project.id === id && isSound(project)) return project;
+      throw new Error('The data file is incomplete');
+    } catch (error) {
+      // Without a data file it is a Project that is just being created or deleted.
+      if (!(error instanceof HttpError)) console.error(`Cannot read the Project ${id}:`, error);
+      return null;
+    }
   }
 
   /** Writes aside and renames, so a crash never leaves half a data file. */
@@ -94,6 +165,24 @@ export class ProjectStore {
     await writeFile(`${path}.new`, `${JSON.stringify(project, null, 2)}\n`);
     await rename(`${path}.new`, path);
   }
+}
+
+function isId(name: string): boolean {
+  return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(name);
+}
+
+/** Whether the data file has what the list of Projects shows. */
+function isSound({ title, createdAt, source }: Partial<StoredProject>): boolean {
+  return (
+    typeof title === 'string' &&
+    typeof createdAt === 'string' &&
+    typeof source?.link === 'string' &&
+    (source.media === null || typeof source.media?.duration === 'number')
+  );
+}
+
+function isMissing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException).code === 'ENOENT';
 }
 
 function notFound(): HttpError {

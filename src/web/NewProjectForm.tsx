@@ -1,5 +1,5 @@
 import { type SubmitEvent, useEffect, useState } from 'react';
-import type { LinkedVideo, Quality } from '../shared/project.ts';
+import type { LinkAnswer, LinkedVideo, Quality } from '../shared/project.ts';
 import { createProject, lookUpLink, messageOf } from './api.ts';
 import { navigate } from './navigation.tsx';
 
@@ -9,7 +9,7 @@ const LOOK_UP_AFTER_MS = 300;
 /** From a pasted link to a new Project: look the video up, choose a quality, create. */
 export function NewProjectForm() {
   const [text, setText] = useState('');
-  const [video, setVideo] = useState<LinkedVideo | null>(null);
+  const [video, setVideo] = useState<LinkAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const link = text.trim();
   const isLink = /^https?:\/\/\S+$/i.test(link);
@@ -46,8 +46,28 @@ export function NewProjectForm() {
       {link !== '' && !isLink && <p>Paste a link that starts with http:// or https://</p>}
       {isLink && video === null && error === null && <p>Looking up the video…</p>}
       {error !== null && <p role="alert">{error}</p>}
-      {video !== null && <CreateProject link={link} video={video} />}
+      {video !== null && <FoundVideo link={link} video={video} />}
     </section>
+  );
+}
+
+/** Warns first when the video already has a Project. */
+function FoundVideo({ link, video }: { link: string; video: LinkAnswer }) {
+  const [createAnyway, setCreateAnyway] = useState(false);
+  const { existingProjectId } = video;
+
+  if (existingProjectId === null || createAnyway) return <CreateProject link={link} video={video} />;
+  return (
+    <div>
+      <p>{video.title}</p>
+      <p role="alert">This video already has a Project</p>
+      <button type="button" onClick={() => navigate(`/projects/${existingProjectId}`)}>
+        Open the existing Project
+      </button>{' '}
+      <button type="button" onClick={() => setCreateAnyway(true)}>
+        Create a new Project
+      </button>
+    </div>
   );
 }
 

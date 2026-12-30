@@ -80,11 +80,14 @@ Packages used only by the page go in `devDependencies`: Vite bundles them, and t
 | --- | --- |
 | `projects/<id>/project.json` | The Project's data |
 | `projects/<id>/source.mp4` | The Source copy, there only once its download has ended |
+| `projects/<id>/thumbnail.jpg` | A frame of the Source copy, for the list of Projects; missing when it could not be made |
 | `.youcrop-tmp/` | Partial downloads and other temporary files, emptied when the server starts |
 
 Nothing is written outside this folder, not even temporary files. yt-dlp also unpacks itself there while it runs, so the folder must not be on a disk mounted with `noexec`. Run only one server on a data folder.
 
 A long task is a job (`src/server/jobs.ts`). Jobs live in memory and go on when the page closes; each one records its result in the Project's data file.
+
+Deleting a Project first stops its jobs and waits for their end (`Jobs.stop`), then removes the folder. A Project whose data file is damaged is left out of the list, and the server log names it; deleting its folder by hand is safe.
 
 ## yt-dlp in the image
 

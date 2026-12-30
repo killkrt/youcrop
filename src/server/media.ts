@@ -1,6 +1,9 @@
 import { execFile } from 'node:child_process';
+import { access } from 'node:fs/promises';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Media } from '../shared/project.ts';
+import { runProgram } from './run-program.ts';
 
 const run = promisify(execFile);
 
@@ -37,6 +40,42 @@ export async function probeMp4(
   };
   if (!(media.duration > 0 && media.frameRate > 0)) throw new Error(`No video in ${path}`);
   return { media, videoCodec: video?.codec_name ?? 'unknown' };
+}
+
+const THUMBNAIL_TIMEOUT_MS = 30_000;
+
+/**
+ * Makes a small JPEG from a frame of an MP4 file and returns its path, or null
+ * when it does not succeed: a video is worth keeping without a picture too.
+ */
+export async function makeThumbnail(
+  ffmpegPath: string,
+  video: { file: string; duration: number; workDir: string; signal: AbortSignal },
+): Promise<string | null> {
+  const path = join(video.workDir, 'thumbnail.jpg');
+  const args = [
+    ...['-v', 'error', '-nostdin'],
+    // Past the opening, which is often black.
+    ...['-ss', String(video.duration / 10)],
+    ...['-protocol_whitelist', 'file', '-f', 'mp4', '-i', video.file],
+    // `thumbnail` picks the most typical of the next 100 frames.
+    ...['-map', '0:V:0', '-vf', 'thumbnail,scale=-2:180', '-frames:v', '1'],
+    ...['-f', 'image2', '-update', '1', path],
+  ];
+  try {
+    const { exitCode, stderr } = await runProgram(ffmpegPath, args, {
+      signal: AbortSignal.any([video.signal, AbortSignal.timeout(THUMBNAIL_TIMEOUT_MS)]),
+      onLine: () => {},
+    });
+    if (exitCode !== 0) throw new Error(stderr.trim() || `ffmpeg ended with ${exitCode}`);
+    // With no frame to use, ffmpeg writes nothing and still ends well.
+    await access(path);
+    return path;
+  } catch (error) {
+    video.signal.throwIfAborted();
+    console.error('A thumbnail could not be made:', error);
+    return null;
+  }
 }
 
 /** Reads a rate such as "30000/1001". */

@@ -2,9 +2,10 @@ import { render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import type { ServerStatus } from '../shared/status.ts';
 import { App } from './App.tsx';
+import { fakeServer } from './testing.ts';
 
 function serverAnswers(status: ServerStatus) {
-  vi.stubGlobal('fetch', async () => Response.json(status));
+  fakeServer({ 'GET /api/status': status, 'GET /api/projects': [] });
 }
 
 test('the page shows the app name and the status of the server', async () => {
@@ -35,5 +36,5 @@ test.each([
 
   render(<App />);
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('Cannot reach the server');
+  expect(await screen.findByText('Cannot reach the server')).toBeVisible();
 });
