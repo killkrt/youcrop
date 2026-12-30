@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>youcrop</Name>
+  <Repository>killkrt/youcrop:latest</Repository>
+  <Registry>https://hub.docker.com/r/killkrt/youcrop</Registry>
+  <Network>br0</Network>
+  <MyIP></MyIP>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support/>
+  <Project>https://github.com/killkrt/youcrop</Project>
+  <Overview>Cut videos from a link, and export the parts you keep as MP4, MP3 or GIF.</Overview>
+  <Category>MediaApp:Video Downloaders:</Category>
+  <WebUI>http://[IP]:[PORT:3000]</WebUI>
+  <TemplateURL/>
+  <Icon/>
+  <ExtraParams>--user 99:100 --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <Config Name="Data" Target="/data" Default="/mnt/user/downloads/youcrop" Mode="rw" Description="Projects, downloaded videos and Exports. Must be writable by 99:100" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/downloads/youcrop</Config>
+  <Config Name="Port" Target="PORT" Default="3000" Mode="" Description="Where youcrop listens on its own address" Type="Variable" Display="advanced" Required="true" Mask="false">3000</Config>
+  <Config Name="yt-dlp updates" Target="YTDLP_UPDATE" Default="nightly" Mode="" Description="Checked at every start: nightly, stable or off" Type="Variable" Display="advanced" Required="true" Mask="false">nightly</Config>
+</Container>
