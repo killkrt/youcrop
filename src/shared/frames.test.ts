@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { frameAt, frameCount, frameMiddle, timeOf } from './frames.ts';
+import { frameAt, frameCount, frameMiddle, nearestFrameStart, timeOf } from './frames.ts';
 
 const ntsc = { duration: 10.01, frameRate: 30000 / 1001 };
 
@@ -37,5 +37,15 @@ test('every frame is found again from its time, also when a player rounds it', (
       expect(frameAt(media, roundedDown)).toBe(frame);
       expect(frameAt(media, frameMiddle(media, frame))).toBe(frame);
     }
+  }
+});
+
+test('a time written to the millisecond leads back to its frame, also at the end of the Source', () => {
+  expect(nearestFrameStart({ duration: 2, frameRate: 25 }, 0.41)).toBe(10);
+  expect(nearestFrameStart({ duration: 2, frameRate: 25 }, 0.43)).toBe(11);
+  expect(nearestFrameStart({ duration: 2, frameRate: 25 }, 2)).toBe(50);
+  for (let frame = 0; frame <= frameCount(ntsc); frame++) {
+    const written = Number(timeOf(ntsc, frame).toFixed(3));
+    expect(nearestFrameStart(ntsc, written)).toBe(frame);
   }
 });

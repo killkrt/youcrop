@@ -44,6 +44,41 @@ export function deleteSegment(segments: readonly Segment[], index: number): Segm
   return { segments: segments.toSpliced(index, 1) };
 }
 
+/** One of the two edges of the Segment at a position in the time order. */
+export interface SegmentEdge {
+  index: number;
+  edge: 'start' | 'end';
+}
+
+/** Where to take an edge: the new value of the Segment's `start` or `end`. */
+export interface EdgeMove extends SegmentEdge {
+  frame: number;
+}
+
+/** Moves an edge exactly there, or refuses. */
+export function moveEdge(
+  segments: readonly Segment[],
+  { index, edge, frame }: EdgeMove,
+  frameCount: number,
+): SegmentEdit {
+  return checked(
+    segments.map((segment, at) => (at === index ? { ...segment, [edge]: frame } : segment)),
+    frameCount,
+  );
+}
+
+/** The first and the last frame an edge can be moved to. */
+export function edgeLimits(
+  segments: readonly Segment[],
+  { index, edge }: SegmentEdge,
+  frameCount: number,
+): { min: number; max: number } {
+  const { start, end } = segments[index]!;
+  return edge === 'start'
+    ? { min: segments[index - 1]?.end ?? 0, max: end - 1 }
+    : { min: start + 1, max: segments[index + 1]?.start ?? frameCount };
+}
+
 /** The first broken rule, in words for the user, or null when all is well. */
 export function checkSegments(segments: readonly Segment[], frameCount: number): string | null {
   let previous: Segment | undefined;
@@ -55,7 +90,7 @@ export function checkSegments(segments: readonly Segment[], frameCount: number):
     if (end <= start) return 'A Segment must be at least one frame long';
     if (start < 0 || end > frameCount) return 'A Segment must stay inside the Source';
     if (previous !== undefined) {
-      if (start < previous.start) return 'Segments must be in time order';
+      if (end <= previous.start) return 'Segments must be in time order';
       if (start < previous.end) return 'Segments cannot overlap';
     }
     previous = segment;
