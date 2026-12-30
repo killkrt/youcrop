@@ -1,5 +1,16 @@
 import { expect, test } from 'vitest';
-import { addSegment, checkSegments, deleteSegment, type Segment } from './segments.ts';
+import {
+  addSegment,
+  carve,
+  checkSegments,
+  deleteSegment,
+  type FrameRange,
+  record,
+  redo,
+  type Segment,
+  startHistory,
+  undo,
+} from './segments.ts';
 
 /** A Source of 100 frames. */
 const FRAMES = 100;
@@ -65,6 +76,47 @@ test('deleting a Segment leaves the others', () => {
   expect(deleteSegment([early, late], 1)).toEqual({ segments: [early] });
 });
 
+test.each<[string, FrameRange, Segment[]]>([
+  ['inside a Segment splits it', { start: 13, end: 16 }, [{ start: 10, end: 13 }, { start: 16, end: 20 }, late]],
+  ['one frame long splits it too', { start: 11, end: 12 }, [{ start: 10, end: 11 }, { start: 12, end: 20 }, late]],
+  ['that reaches the start leaves the end', { start: 10, end: 14 }, [{ start: 14, end: 20 }, late]],
+  ['that reaches the end leaves the start', { start: 14, end: 20 }, [{ start: 10, end: 14 }, late]],
+  ['that goes past the start leaves the end', { start: 0, end: 14 }, [{ start: 14, end: 20 }, late]],
+  ['that goes past the end leaves the start', { start: 14, end: 40 }, [{ start: 10, end: 14 }, late]],
+  ['of exactly a Segment leaves none of it', { start: 10, end: 20 }, [late]],
+  ['wider than a Segment leaves none of it', { start: 5, end: 50 }, [late]],
+  ['across two Segments shortens both', { start: 15, end: 55 }, [{ start: 10, end: 15 }, { start: 55, end: 60 }]],
+  ['over every Segment leaves none', { start: 0, end: 100 }, []],
+])('a Carve %s', (_case, range, segments) => {
+  expect(carve([early, late], range)).toEqual({ segments });
+});
+
+test('a Carve across several Segments removes the ones in the middle', () => {
+  const middle = { start: 30, end: 40 };
+  expect(carve([early, middle, late], { start: 19, end: 51 })).toEqual({
+    segments: [
+      { start: 10, end: 19 },
+      { start: 51, end: 60 },
+    ],
+  });
+});
+
+test.each<[string, FrameRange]>([
+  ['between two Segments, touching both', { start: 20, end: 50 }],
+  ['before every Segment', { start: 0, end: 10 }],
+  ['after every Segment', { start: 60, end: 100 }],
+])('a Carve %s has nothing to remove, and is refused', (_case, range) => {
+  expect(carve([early, late], range)).toEqual({
+    refused: 'There is no Segment in the marked range',
+  });
+});
+
+test('a Carve leaves the given Segments as they were', () => {
+  const segments = [{ start: 10, end: 20 }];
+  carve(segments, { start: 13, end: 16 });
+  expect(segments).toEqual([{ start: 10, end: 20 }]);
+});
+
 test('Segments that follow every rule pass the check', () => {
   expect(checkSegments([], FRAMES)).toBeNull();
   expect(checkSegments([early, { start: 20, end: 50 }, late], FRAMES)).toBeNull();
@@ -79,4 +131,45 @@ test.each<[string, Segment[], string]>([
   ['not a number', [{ start: 1, end: NaN }], 'A Segment must start and end on whole frames'],
 ])('Segments that are %s do not pass the check', (_case, segments, reason) => {
   expect(checkSegments(segments, FRAMES)).toBe(reason);
+});
+
+test('undo goes back one change at a time, and redo forward again', () => {
+  const start = startHistory([]);
+  const one = record(start, [early]);
+  const two = record(one, [early, late]);
+
+  expect(undo(two).segments).toEqual([early]);
+  expect(undo(undo(two)).segments).toEqual([]);
+  expect(redo(undo(undo(two))).segments).toEqual([early]);
+  expect(redo(redo(undo(undo(two)))).segments).toEqual([early, late]);
+});
+
+test('there is nothing to undo before the first change, nor to redo after the last', () => {
+  const start = startHistory([early]);
+  expect(start).toMatchObject({ canUndo: false, canRedo: false });
+  expect(undo(start).segments).toEqual([early]);
+  expect(redo(start).segments).toEqual([early]);
+
+  const changed = record(start, []);
+  expect(changed).toMatchObject({ canUndo: true, canRedo: false });
+  expect(undo(changed)).toMatchObject({ canUndo: false, canRedo: true });
+});
+
+test('a change after an undo takes the place of what was undone', () => {
+  const undone = undo(record(startHistory([]), [early]));
+
+  const changed = record(undone, [late]);
+
+  expect(changed.canRedo).toBe(false);
+  expect(redo(changed).segments).toEqual([late]);
+  expect(undo(changed).segments).toEqual([]);
+});
+
+test('a change that leaves the Segments as they were is not one to undo or redo over', () => {
+  const undone = undo(record(record(startHistory([]), [early]), [early, late]));
+
+  const same = record(undone, [{ start: 10, end: 20 }]);
+
+  expect(redo(same).segments).toEqual([early, late]);
+  expect(undo(same).segments).toEqual([]);
 });

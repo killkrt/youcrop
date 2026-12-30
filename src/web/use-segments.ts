@@ -1,6 +1,14 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
 import type { Project } from '../shared/project.ts';
-import type { Segment, SegmentEdit } from '../shared/segments.ts';
+import {
+  type History,
+  record,
+  redo,
+  type Segment,
+  type SegmentEdit,
+  startHistory,
+  undo,
+} from '../shared/segments.ts';
 import { segmentSaver } from './segment-saver.ts';
 
 export interface SegmentsState {
@@ -9,9 +17,13 @@ export interface SegmentsState {
    * The one way to change the Segments: applies a rule of `segments.ts` to the
    * latest ones and saves the result. Returns why the change is not allowed,
    * or null when it is done. One call is one change of the user's: a gesture
-   * calls it when it ends, not at every move.
+   * calls it when it ends, not at every move. Each one can be undone.
    */
   change(edit: (segments: readonly Segment[]) => SegmentEdit): string | null;
+  /** Takes back the last change, and saves. Null while there is none. */
+  undo: (() => void) | null;
+  /** Makes again the change undone last, and saves. Null while there is none. */
+  redo: (() => void) | null;
   /** Why the last change is not saved, or null. */
   saveError: string | null;
   saveAgain(): void;
@@ -20,19 +32,32 @@ export interface SegmentsState {
 /** The Project's Segments while its page is open. */
 export function useSegments(project: Project): SegmentsState {
   const saver = segmentSaver(project.id);
-  const [segments, setSegments] = useState(project.segments);
-  /** Ahead of `segments` until the page is drawn again. */
-  const latest = useRef(segments);
+  /** Lives as long as the page is open. */
+  const [history, setHistory] = useState(() => startHistory(project.segments));
+  /** Ahead of `history` until the page is drawn again. */
+  const latest = useRef(history);
   const saveError = useSyncExternalStore(saver.subscribe, () => saver.error);
 
+  const goTo = (next: History) => {
+    if (next === latest.current) return;
+    latest.current = next;
+    setHistory(next);
+    saver.save(next.segments);
+  };
+
   const change: SegmentsState['change'] = (edit) => {
-    const result = edit(latest.current);
+    const result = edit(latest.current.segments);
     if ('refused' in result) return result.refused;
-    latest.current = result.segments;
-    setSegments(result.segments);
-    saver.save(result.segments);
+    goTo(record(latest.current, result.segments));
     return null;
   };
 
-  return { segments, change, saveError, saveAgain: saver.saveNow };
+  return {
+    segments: history.segments,
+    change,
+    undo: history.canUndo ? () => goTo(undo(latest.current)) : null,
+    redo: history.canRedo ? () => goTo(redo(latest.current)) : null,
+    saveError,
+    saveAgain: saver.saveNow,
+  };
 }
