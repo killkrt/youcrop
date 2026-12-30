@@ -83,6 +83,27 @@ test('a Project without a Source copy tells why, and has no thumbnail', async ()
   });
 });
 
+test('the list tells which downloads wait and which were cancelled, and follows them', async () => {
+  const none = { diskSpace: 300, hasThumbnail: false };
+  const { source: waiting } = projectWith({ status: 'waiting' });
+  const { source: cancelled } = projectWith({ status: 'cancelled' });
+  let projects = [
+    listed({ ...none, source: waiting }),
+    listed({ ...none, id: 'p2', title: 'Night ride', source: cancelled }),
+  ];
+  fakeServer({ 'GET /api/projects': () => projects });
+
+  render(<App />);
+
+  expect(await entry('Surfing at dawn')).toHaveTextContent('Waiting to download');
+  expect(await entry('Night ride')).toHaveTextContent('Download cancelled');
+
+  projects = [listed()];
+  await waitFor(async () => expect(await entry('Surfing at dawn')).toHaveTextContent('0:02'), {
+    timeout: 3000,
+  });
+});
+
 test('a Project is deleted only after a confirmation', async () => {
   let projects = [listed(), listed({ id: 'p2', title: 'Night ride' })];
   const remove = vi.fn(() => {

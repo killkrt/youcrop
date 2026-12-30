@@ -33,20 +33,28 @@ export function buildApp(options: AppOptions): FastifyInstance {
   const cookies = new CookiesFile(options.cookiesFile);
   const workDirs = new WorkDirs(options.dataDir);
   const projects = new ProjectStore(options.dataDir, workDirs);
-  const jobs = new Jobs();
+  // Two queues: a download and an Export may run together.
+  const downloadQueue = new Jobs();
+  const exportQueue = new Jobs();
   const links = new LinkLookup(downloader, workDirs);
   const downloads = new SourceDownloads({
     downloader,
     ffmpegPath,
     ffprobePath,
-    jobs,
+    jobs: downloadQueue,
     projects,
     workDirs,
   });
-  const exportJobs = new ExportJobs({ ffmpegPath, ffprobePath, jobs, projects, workDirs });
+  const exportJobs = new ExportJobs({
+    ffmpegPath,
+    ffprobePath,
+    jobs: exportQueue,
+    projects,
+    workDirs,
+  });
 
   app.addHook('onReady', () => workDirs.clear());
-  app.addHook('onClose', () => jobs.stopAll());
+  app.addHook('onClose', () => Promise.all([downloadQueue.stopAll(), exportQueue.stopAll()]));
 
   app.get('/api/status', async (): Promise<ServerStatus> => {
     const [ytDlpVersion, ffmpegVersion, cookiesStatus] = await Promise.all([

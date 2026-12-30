@@ -15,6 +15,10 @@ export interface Export {
 /** Only a ready Export has a file to download. */
 export type ExportState =
   | {
+      /** Another Export is running. */
+      status: 'waiting';
+    }
+  | {
       status: 'running';
       /** From 0 to 1, or null while it is not known. */
       progress: number | null;
@@ -26,6 +30,8 @@ export type ExportState =
       /** Bytes. */
       size: number;
     }
+  /** By the user. */
+  | { status: 'cancelled' }
   | { status: 'failed'; message: string };
 
 /**

@@ -1,6 +1,7 @@
 import type { SourceCopy } from '../shared/project.ts';
 import { DownloadError, type Downloader } from './downloader.ts';
-import type { Jobs } from './jobs.ts';
+import { HttpError } from './http-error.ts';
+import type { Jobs, JobState } from './jobs.ts';
 import { makeThumbnail, probeMp4 } from './media.ts';
 import type { ProjectStore, StoredProject } from './project-store.ts';
 import type { WorkDirs } from './work-dirs.ts';
@@ -12,6 +13,7 @@ export interface SourceDownloadsOptions {
   downloader: Downloader;
   ffmpegPath: string;
   ffprobePath: string;
+  /** The queue of the downloads. The key of each is its Project's id. */
   jobs: Jobs;
   projects: ProjectStore;
   workDirs: WorkDirs;
@@ -25,10 +27,10 @@ export class SourceDownloads {
     this.#options = options;
   }
 
-  /** Starts the download, unless it is already running. */
+  /** Starts the download, or puts it in the queue, unless it is already there. */
   start({ id, source }: StoredProject): boolean {
     const { downloader, ffmpegPath, ffprobePath, jobs, projects, workDirs } = this.#options;
-    return jobs.start(jobKey(id), async ({ signal, onProgress }) => {
+    return jobs.start(id, async ({ signal, onProgress }) => {
       try {
         await workDirs.use(async (workDir) => {
           const { link, quality } = source;
@@ -46,22 +48,69 @@ export class SourceDownloads {
       } catch (error) {
         // Stopped on purpose: that is not an outcome to record.
         if (signal.aborted) return;
-        await projects.setDownloadError(id, messageFor(error));
+        const message = messageFor(error);
+        await projects.updateSource(id, (source) => ({
+          ...source,
+          error: message,
+          cancelled: false,
+        }));
       }
     });
   }
 
-  /** Stops the Project's download, if it is running, and waits until it has ended. */
-  stop(id: string): Promise<void> {
-    return this.#options.jobs.stop(jobKey(id));
+  /** Starts a failed or cancelled download again, at the end of the queue. */
+  async retry(id: string): Promise<StoredProject> {
+    const { jobs, projects } = this.#options;
+    const inQueue = () => new HttpError(409, 'The download is already running or waiting');
+    const project = await projects.updateSource(id, (source) => {
+      if (source.media !== null) throw new HttpError(409, 'The Source is already here');
+      if (jobs.get(id) !== undefined) throw inQueue();
+      // Forget how the last one ended: if the server stops now, that is no longer right.
+      return { ...source, error: null, cancelled: false };
+    });
+    if (!this.start(project)) throw inQueue();
+    return project;
   }
 
-  /** Where the Source copy stands. */
-  stateOf({ id, source }: Pick<StoredProject, 'id' | 'source'>): SourceCopy {
+  /**
+   * Cancels a download, running or waiting. One that has just ended, well or
+   * not, stays as it is.
+   */
+  async cancel(id: string): Promise<StoredProject> {
+    const { jobs, projects } = this.#options;
+    // Recorded first: once the job is gone, only this tells it from an interrupted one.
+    const { source } = await projects.updateSource(id, (source) =>
+      jobs.get(id) === undefined ? source : { ...source, cancelled: true },
+    );
+    if (source.cancelled) await jobs.stop(id);
+    return projects.read(id);
+  }
+
+  /** Stops the Project's download, running or waiting, and waits until it has ended. */
+  stop(id: string): Promise<void> {
+    return this.#options.jobs.stop(id);
+  }
+
+  /** Where every download of the queue stands now, by the id of its Project. */
+  states(): ReadonlyMap<string, JobState> {
+    return this.#options.jobs.states();
+  }
+
+  /**
+   * Where the Source copy stands. `before` is what `states` said before the
+   * Project was read: a download that ends in between has left its result in
+   * neither the old data nor the queue.
+   */
+  stateOf(
+    { id, source }: Pick<StoredProject, 'id' | 'source'>,
+    before?: ReadonlyMap<string, JobState>,
+  ): SourceCopy {
     if (source.media !== null) return { status: 'ready', media: source.media };
-    const job = this.#options.jobs.get(jobKey(id));
+    const job = this.#options.jobs.get(id) ?? before?.get(id);
+    if (job?.status === 'waiting') return job;
     if (job !== undefined) return { status: 'downloading', progress: job.progress };
-    // Neither done, nor running, nor failed: the server stopped in the middle.
+    if (source.cancelled) return { status: 'cancelled' };
+    // Neither done, nor in the queue, nor failed: the server stopped in the meantime.
     return { status: 'failed', message: source.error ?? 'The download was interrupted' };
   }
 }
@@ -70,8 +119,4 @@ function messageFor(error: unknown): string {
   if (error instanceof DownloadError) return error.message;
   console.error('A download failed:', error);
   return 'Something went wrong on the server; its log has the details';
-}
-
-function jobKey(projectId: string): string {
-  return `download:${projectId}`;
 }

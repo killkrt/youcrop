@@ -12,18 +12,22 @@ export interface StoredProject {
   id: string;
   title: string;
   createdAt: string;
-  source: {
-    link: string;
-    quality: Quality;
-    /** Facts about the Source copy, or null until there is one. */
-    media: Media | null;
-    /** Why the last download failed, or null. */
-    error: string | null;
-  };
+  source: StoredSource;
   /** In time order. */
   segments: readonly Segment[];
   /** Oldest first. */
   exports: readonly StoredExport[];
+}
+
+export interface StoredSource {
+  link: string;
+  quality: Quality;
+  /** Facts about the Source copy, or null until there is one. */
+  media: Media | null;
+  /** Why the last download failed, or null. */
+  error: string | null;
+  /** Whether the user cancelled the last download. */
+  cancelled?: boolean;
 }
 
 export interface StoredExport {
@@ -36,6 +40,8 @@ export interface StoredExport {
   file: { name: string; duration: number; size: number } | null;
   /** Why making it failed, or null. */
   error: string | null;
+  /** Whether the user cancelled it. */
+  cancelled?: boolean;
 }
 
 const DATA_FILE = 'project.json';
@@ -131,12 +137,12 @@ export class ProjectStore {
     await rename(file, join(this.folder(id), SOURCE_FILE));
     await this.update(id, (project) => ({
       ...project,
-      source: { ...project.source, media, error: null },
+      source: { ...project.source, media, error: null, cancelled: false },
     }));
   }
 
-  async setDownloadError(id: string, error: string | null): Promise<StoredProject> {
-    return this.update(id, (project) => ({ ...project, source: { ...project.source, error } }));
+  updateSource(id: string, change: (source: StoredSource) => StoredSource): Promise<StoredProject> {
+    return this.update(id, (project) => ({ ...project, source: change(project.source) }));
   }
 
   /** Changes one Export. Throws a 404 when it is not in the Project. */
@@ -169,6 +175,7 @@ export class ProjectStore {
       ...stored,
       file: { name, duration, size },
       error: null,
+      cancelled: false,
     }));
   }
 
