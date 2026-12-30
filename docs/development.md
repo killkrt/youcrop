@@ -143,6 +143,7 @@ A download and an Export are jobs (`src/server/jobs.ts`). A `Jobs` is a queue th
 - A cancelled job is shown as cancelled, also after a restart, and can be retried like a failed one. The cancellation is recorded before the job is stopped; a job that ends in that very moment keeps its result.
 - A retry goes to the end of the queue. A waiting Export keeps the Segments it was asked with.
 - A job writes only in a temporary folder (`WorkDirs.use`) and moves its finished file into the Project as its last step.
+- The file of an Export is moved in first and recorded in the data file right after. If recording it fails, the file is removed; if the server is killed in between, the next start removes it.
 - Deleting a Project or an Export first stops its jobs, waiting ones included, and waits for their end (`Jobs.stop`).
 
 ## Data folder

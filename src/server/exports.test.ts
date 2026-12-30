@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, readFile, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
@@ -698,6 +698,55 @@ test('deleting an Export removes its file and leaves the others', async () => {
   expect(await readdir(join(dataDir, 'projects', id, 'exports'))).toEqual([`${kept.id}.mp4`]);
   expect((await app.inject(`${url}/file`)).statusCode).toBe(404);
   expect((await app.inject({ method: 'DELETE', url })).statusCode).toBe(404);
+});
+
+test('an Export whose end cannot be recorded leaves no file', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const dataDir = await tempDir();
+  const { ffmpegPath, started, letGo } = await heldFfmpeg();
+  const app = await testApp({ dataDir, ffmpegPath });
+  const id = await readyProject(app);
+  const { id: exportId } = (await postExport(app, id, [{ start: 0, end: 5 }])).json<Export>();
+  await started();
+  // In the way of the data file's next version.
+  const inTheWay = join(dataDir, 'projects', id, 'project.json.new');
+  await mkdir(inTheWay);
+  await letGo();
+
+  expect((await exportEnds(app, id)).state).toMatchObject({ status: 'failed' });
+
+  const files = () => readdir(join(dataDir, 'projects', id, 'exports'));
+  expect(await files()).toEqual([]);
+  await rmdir(inTheWay);
+  const url = `/api/projects/${id}/exports/${exportId}`;
+  expect((await app.inject({ method: 'DELETE', url })).statusCode).toBe(204);
+  expect(await files()).toEqual([]);
+});
+
+test('a file whose Export a killed server had not recorded yet is gone at the next start', async () => {
+  const dataDir = await tempDir();
+  const before = await testApp({ dataDir });
+  const id = await readyProject(before);
+  await postExport(before, id, [{ start: 0, end: 5 }]);
+  const kept = await exportEnds(before, id);
+  await postExport(before, id, [{ start: 0, end: 5 }]);
+  const unrecorded = await exportEnds(before, id);
+  await before.close();
+  // The data file as it was a moment before the end of the second one.
+  const dataFile = join(dataDir, 'projects', id, 'project.json');
+  const project = JSON.parse(await readFile(dataFile, 'utf8'));
+  project.exports[1].file = null;
+  await writeFile(dataFile, JSON.stringify(project));
+  const folder = join(dataDir, 'projects', id, 'exports');
+  await writeFile(join(folder, 'notes.txt'), 'by the user');
+
+  const after = await testApp({ dataDir });
+
+  expect(await listExports(after, id)).toMatchObject([
+    { id: unrecorded.id, state: { status: 'failed', message: 'The Export was interrupted' } },
+    { id: kept.id, state: { status: 'ready' } },
+  ]);
+  expect((await readdir(folder)).sort()).toEqual([`${kept.id}.mp4`, 'notes.txt'].sort());
 });
 
 test.each([

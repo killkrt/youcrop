@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { extname, join, parse } from 'node:path';
 import type { ExportType, GifSize } from '../shared/exports.ts';
 import type { Media, Quality } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
@@ -160,7 +160,7 @@ export class ProjectStore {
     });
   }
 
-  /** Moves the finished file of an Export into the Project. */
+  /** Moves the finished file of an Export into the Project. If it cannot be recorded, the file goes. */
   async addExportFile(
     id: string,
     exportId: string,
@@ -173,12 +173,36 @@ export class ProjectStore {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     });
     await rename(path, join(folder, name));
-    await this.updateExport(id, exportId, (stored) => ({
-      ...stored,
-      file: { name, duration, size },
-      error: null,
-      cancelled: false,
-    }));
+    try {
+      await this.updateExport(id, exportId, (stored) => ({
+        ...stored,
+        file: { name, duration, size },
+        error: null,
+        cancelled: false,
+      }));
+    } catch (error) {
+      await rm(join(folder, name), { force: true });
+      throw error;
+    }
+  }
+
+  /**
+   * Removes the files of Exports that no data file knows: a server killed right
+   * after moving one in has not recorded it. Call it before any job starts.
+   */
+  async removeUnrecordedFiles(): Promise<void> {
+    for (const { id, exports } of await this.list()) {
+      const folder = this.exportsFolder(id);
+      const recorded = exports.map(({ file }) => file?.name);
+      const names = await readdir(folder).catch((): string[] => []);
+      for (const name of names) {
+        // Only what the app has named: anything else was put there by the user.
+        if (!isId(parse(name).name) || recorded.includes(name)) continue;
+        await rm(join(folder, name), { force: true }).catch((error: unknown) =>
+          console.error(`Cannot remove the unrecorded file ${name}:`, error),
+        );
+      }
+    }
   }
 
   /** Removes an Export and its file. Stop its job first. */

@@ -53,7 +53,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
     workDirs,
   });
 
-  app.addHook('onReady', () => workDirs.clear());
+  app.addHook('onReady', async () => {
+    await workDirs.clear();
+    // Only tidying up: the app can do without.
+    await projects.removeUnrecordedFiles().catch((error: unknown) => console.error(error));
+  });
   app.addHook('onClose', () => Promise.all([downloadQueue.stopAll(), exportQueue.stopAll()]));
 
   app.get('/api/status', async (): Promise<ServerStatus> => {
