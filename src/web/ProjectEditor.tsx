@@ -5,6 +5,8 @@ import {
   addSegment,
   carve,
   deleteSegment,
+  type EdgeMove,
+  moveEdge,
   type Segment,
   type SegmentEdit,
 } from '../shared/segments.ts';
@@ -12,6 +14,8 @@ import { MarkControls } from './MarkControls.tsx';
 import { Playback } from './playback.ts';
 import { Player } from './Player.tsx';
 import { SegmentsList } from './SegmentsList.tsx';
+import { type Shortcut, ShortcutList, useShortcuts } from './shortcuts.tsx';
+import { StepControls } from './StepControls.tsx';
 import { Timeline } from './Timeline.tsx';
 import { UndoControls } from './UndoControls.tsx';
 import { useMarks } from './use-marks.ts';
@@ -38,22 +42,50 @@ export function ProjectEditor({ project, media }: { project: Project; media: Med
       setRefusal(null);
       step();
     });
+  const undoStep = withoutRefusal(undo);
+  const redoStep = withoutRefusal(redo);
+
+  const onMarkStart = () => {
+    setRefusal(null);
+    markStart(playback.frame);
+  };
+  const onMarkEnd = () => {
+    setRefusal(null);
+    markEnd(playback.frame);
+  };
+  const onMoveEdge = (move: EdgeMove) => {
+    setRefusal(null);
+    return change((segments) => moveEdge(segments, move, frameCount(media)));
+  };
+
+  /** Every shortcut of the page, in the order they are listed. */
+  const shortcuts: Shortcut[] = [
+    { keys: ['Space'], does: 'Play or pause', run: () => playback.togglePlay() },
+    { keys: ['ArrowLeft'], does: 'One frame back', run: () => playback.step(-1), repeats: true },
+    { keys: ['ArrowRight'], does: 'One frame forward', run: () => playback.step(1), repeats: true },
+    { keys: ['I'], does: 'Mark start', run: onMarkStart },
+    { keys: ['O'], does: 'Mark end', run: onMarkEnd },
+    { keys: ['Mod+Z'], does: 'Undo', run: () => undoStep?.(), repeats: true },
+    { keys: ['Mod+Shift+Z', 'Ctrl+Y'], does: 'Redo', run: () => redoStep?.(), repeats: true },
+  ];
+  useShortcuts(shortcuts);
 
   return (
     <>
       <Player projectId={project.id} playback={playback} />
-      <Timeline media={media} playback={playback} segments={segments} marks={marks} />
+      <Timeline
+        media={media}
+        playback={playback}
+        segments={segments}
+        marks={marks}
+        onMoveEdge={onMoveEdge}
+      />
+      <StepControls playback={playback} />
       <MarkControls
         media={media}
         marks={marks}
-        onMarkStart={() => {
-          setRefusal(null);
-          markStart(playback.frame);
-        }}
-        onMarkEnd={() => {
-          setRefusal(null);
-          markEnd(playback.frame);
-        }}
+        onMarkStart={onMarkStart}
+        onMarkEnd={onMarkEnd}
         onCreateSegment={
           range && (() => changeWithRange((segments) => addSegment(segments, range, frameCount(media))))
         }
@@ -63,7 +95,7 @@ export function ProjectEditor({ project, media }: { project: Project; media: Med
             : () => changeWithRange((segments) => carve(segments, range))
         }
       />
-      <UndoControls onUndo={withoutRefusal(undo)} onRedo={withoutRefusal(redo)} />
+      <UndoControls onUndo={undoStep} onRedo={redoStep} />
       {refusal !== null && <p role="alert">{refusal}</p>}
       {saveError !== null && (
         <p role="alert">
@@ -79,7 +111,9 @@ export function ProjectEditor({ project, media }: { project: Project; media: Med
         onDelete={(index) => {
           setRefusal(change((segments) => deleteSegment(segments, index)));
         }}
+        onMoveEdge={onMoveEdge}
       />
+      <ShortcutList shortcuts={shortcuts} />
     </>
   );
 }

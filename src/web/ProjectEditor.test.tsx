@@ -38,7 +38,12 @@ async function mark(startSeconds: number, endSeconds: number) {
 const listed = () =>
   within(screen.getByRole('list', { name: 'Segments' }))
     .queryAllByRole('listitem')
-    .map((item) => item.querySelector('span')?.textContent);
+    .map((item) =>
+      within(item)
+        .getAllByRole<HTMLInputElement>('textbox')
+        .map(({ value }) => value)
+        .join(' – '),
+    );
 
 test('a new Project has no Segments, and there is nothing to create one from', async () => {
   await openProject();

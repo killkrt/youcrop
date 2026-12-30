@@ -4,7 +4,10 @@ import {
   carve,
   checkSegments,
   deleteSegment,
+  edgeLimits,
+  type EdgeMove,
   type FrameRange,
+  moveEdge,
   record,
   redo,
   type Segment,
@@ -74,6 +77,49 @@ test('a Segment can cover the whole Source, and not go outside it', () => {
 test('deleting a Segment leaves the others', () => {
   expect(deleteSegment([early, late], 0)).toEqual({ segments: [late] });
   expect(deleteSegment([early, late], 1)).toEqual({ segments: [early] });
+});
+
+test('moving an edge changes that Segment only, and leaves the given ones as they were', () => {
+  const segments = [early, late];
+  expect(moveEdge(segments, { index: 0, edge: 'end', frame: 25 }, FRAMES)).toEqual({
+    segments: [{ start: 10, end: 25 }, late],
+  });
+  expect(moveEdge(segments, { index: 1, edge: 'start', frame: 20 }, FRAMES)).toEqual({
+    segments: [early, { start: 20, end: 60 }],
+  });
+  expect(segments).toEqual([
+    { start: 10, end: 20 },
+    { start: 50, end: 60 },
+  ]);
+});
+
+test.each<[string, EdgeMove, string]>([
+  ['into the next Segment', { index: 0, edge: 'end', frame: 51 }, 'Segments cannot overlap'],
+  ['past the next Segment', { index: 0, edge: 'end', frame: 70 }, 'Segments cannot overlap'],
+  ['into the one before', { index: 1, edge: 'start', frame: 19 }, 'Segments cannot overlap'],
+  ['past the one before', { index: 1, edge: 'start', frame: 5 }, 'Segments cannot overlap'],
+  [
+    'to its other edge',
+    { index: 0, edge: 'end', frame: 10 },
+    'A Segment must be at least one frame long',
+  ],
+  [
+    'out of the Source',
+    { index: 1, edge: 'end', frame: 101 },
+    'A Segment must stay inside the Source',
+  ],
+])('an edge cannot be moved %s', (_case, move, refused) => {
+  expect(moveEdge([early, late], move, FRAMES)).toEqual({ refused });
+});
+
+test('an edge can go as far as its neighbours, the ends of the Source, and one frame of length', () => {
+  const segments = [early, late];
+  const limits = (index: number, edge: 'start' | 'end') =>
+    edgeLimits(segments, { index, edge }, FRAMES);
+  expect(limits(0, 'start')).toEqual({ min: 0, max: 19 });
+  expect(limits(0, 'end')).toEqual({ min: 11, max: 50 });
+  expect(limits(1, 'start')).toEqual({ min: 20, max: 59 });
+  expect(limits(1, 'end')).toEqual({ min: 51, max: 100 });
 });
 
 test.each<[string, FrameRange, Segment[]]>([

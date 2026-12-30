@@ -15,3 +15,14 @@ export function formatTime(seconds: number): string {
 export function formatRange(grid: FrameGrid, { start, end }: FrameRange): string {
   return `${formatTime(timeOf(grid, start))} – ${formatTime(timeOf(grid, end))}`;
 }
+
+/** Reads a time as `formatTime` writes it, or shorter, such as "62.3". Null if it is not one. */
+export function parseTime(text: string): number | null {
+  const match = /^(?:(?:(\d+):)?(\d+):)?(\d+(?:[.,]\d*)?|[.,]\d+)$/.exec(text.trim());
+  if (match === null) return null;
+  const [, hours, minutes, rest = ''] = match;
+  const seconds = Number(rest.replace(',', '.'));
+  if (minutes !== undefined && seconds >= 60) return null;
+  if (hours !== undefined && Number(minutes) >= 60) return null;
+  return Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + seconds;
+}

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { type FrameGrid, frameAt, frameMiddle } from '../shared/frames.ts';
+import { type FrameGrid, frameAt, frameCount, frameMiddle } from '../shared/frames.ts';
 
 /**
  * The player as the rest of the page sees it: a playhead on a frame, that can
@@ -10,6 +10,8 @@ export class Playback {
   readonly #grid: FrameGrid;
   readonly #listeners = new Set<() => void>();
   #video: HTMLVideoElement | null = null;
+  /** The frame to go to as soon as the player ends the seek it is busy with. */
+  #next: number | null = null;
 
   constructor(grid: FrameGrid) {
     this.#grid = grid;
@@ -20,16 +22,35 @@ export class Playback {
     return this.#video;
   }
 
-  /** The frame on screen now. */
+  /** The frame on screen now, or the one that is about to be. */
   get frame(): number {
-    return frameAt(this.#grid, this.#video?.currentTime ?? 0);
+    return this.#next ?? frameAt(this.#grid, this.#video?.currentTime ?? 0);
   }
 
-  /** Shows a frame. */
+  /**
+   * Shows a frame. A new seek makes a player abandon the one it is busy with, so
+   * many in a row, as in a drag, would show nothing until the last: each waits
+   * for the one before, and only the latest of those waiting is done.
+   */
   seek(frame: number): void {
     if (this.#video === null) return;
-    this.#video.currentTime = frameMiddle(this.#grid, frame);
+    if (this.#video.seeking) this.#next = frame;
+    else this.#video.currentTime = frameMiddle(this.#grid, frame);
     this.#notify();
+  }
+
+  /** Goes some frames forward, or back if negative, and stays there. */
+  step(frames: number): void {
+    this.#video?.pause();
+    this.seek(Math.min(Math.max(this.frame + frames, 0), frameCount(this.#grid) - 1));
+  }
+
+  /** Plays, or pauses when it is playing. */
+  togglePlay(): void {
+    if (this.#video === null) return;
+    // A Source that cannot be played is told by the player.
+    if (this.#video.paused) this.#video.play().catch(() => {});
+    else this.#video.pause();
   }
 
   /**
@@ -52,6 +73,14 @@ export class Playback {
       on(event, this.#notify);
     }
 
+    on('seeked', () => {
+      if (this.#next === null) return;
+      const time = frameMiddle(this.#grid, this.#next);
+      this.#next = null;
+      if (video.currentTime !== time) video.currentTime = time;
+      this.#notify();
+    });
+
     let repaint = 0;
     const follow = () => {
       this.#notify();
@@ -73,6 +102,7 @@ export class Playback {
       off.abort();
       cancelAnimationFrame(repaint);
       this.#video = null;
+      this.#next = null;
     };
   };
 
