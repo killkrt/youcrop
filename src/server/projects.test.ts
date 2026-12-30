@@ -65,6 +65,7 @@ test('a new Project is named after the video and downloads its Source', async ()
       quality: 720,
       copy: { status: 'downloading', progress: null },
     },
+    segments: [],
   });
 
   const request = await started;

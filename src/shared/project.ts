@@ -1,3 +1,5 @@
+import type { Segment } from './segments.ts';
+
 /**
  * A picture size as sites name it: 1080 means "1080p", also for a vertical
  * video. Null means the video's only quality, whose size is not known.
@@ -23,6 +25,8 @@ export interface Project {
   /** ISO 8601. */
   createdAt: string;
   source: Source;
+  /** In time order. Empty for a new Project. */
+  segments: readonly Segment[];
 }
 
 export interface Source {
