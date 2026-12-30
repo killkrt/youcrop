@@ -3,18 +3,21 @@ import type { ListedProject, NewProject, Project } from '../shared/project.ts';
 import { HttpError } from './http-error.ts';
 import { type LinkLookup, linkSchema } from './links.ts';
 import type { ProjectStore, StoredProject } from './project-store.ts';
+import type { ExportJobs } from './export-jobs.ts';
 import type { SourceDownloads } from './source-downloads.ts';
 
 export interface ProjectRoutesOptions {
   downloads: SourceDownloads;
+  exportJobs: ExportJobs;
   links: LinkLookup;
   projects: ProjectStore;
 }
 
 export function projectRoutes(app: FastifyInstance, options: ProjectRoutesOptions): void {
-  const { downloads, links, projects } = options;
+  const { downloads, exportJobs, links, projects } = options;
 
-  const toProject = (stored: StoredProject): Project => ({
+  // The Exports have their own route: a page asks for them over and over while one runs.
+  const toProject = ({ exports: _exports, ...stored }: StoredProject): Project => ({
     ...stored,
     source: {
       link: stored.source.link,
@@ -62,10 +65,11 @@ export function projectRoutes(app: FastifyInstance, options: ProjectRoutesOption
 
   app.delete<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
     const { id } = request.params;
-    await downloads.stop(id);
+    const stopJobs = () => Promise.all([downloads.stop(id), exportJobs.stopAllOf(id)]);
+    await stopJobs();
     await projects.delete(id);
-    // A retry asked in the meantime may have started a new one, now without a Project.
-    await downloads.stop(id);
+    // What was asked in the meantime may have started a new job, now without a Project.
+    await stopJobs();
     reply.code(204);
   });
 
