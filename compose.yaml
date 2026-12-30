@@ -1,0 +1,14 @@
+name: youcrop
+
+services:
+  youcrop:
+    build: .
+    image: youcrop
+    ports:
+      - "${YOUCROP_PORT:-3000}:3000"
+    volumes:
+      # A host folder when YOUCROP_DATA is a path, otherwise the "data" volume below.
+      - "${YOUCROP_DATA:-data}:/data"
+
+volumes:
+  data:
