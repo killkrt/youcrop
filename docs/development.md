@@ -85,12 +85,22 @@ Packages used only by the page go in `devDependencies`: Vite bundles them, and t
 - `src/shared/segments.ts` holds the rules. The page uses them for every change, and the server checks what it receives with the same rules.
 - In the page, `playback.ts` is the only way to read or move the playhead, and `change` in `use-segments.ts` the only way to change the Segments. `segment-saver.ts` saves each change.
 
+## Exports
+
+- An Export keeps its own copy of the Segments, sent by the page when the user asks for it. Later changes do not touch it, and a retry uses the same ones.
+- `src/server/export-jobs.ts` runs the jobs and `src/server/cut.ts` calls ffmpeg. A new type of Export needs an `OutputFormat` there, its name in `ExportType`, and its place in the page (`src/web/Exports.tsx`).
+- The file has one picture for each frame of the Segments: the one the player shows in the middle of that frame. A Source with a variable frame rate therefore gives an Export with a steady one, the Source's average.
+- ffmpeg runs several times: Segments close to each other are cut together into a piece, pictures and sound apart, and a last run joins the pieces. Long gaps are jumped over, not decoded.
+- Sound is always stereo at 48 kHz. The comments in `cut.ts` name the ffmpeg 9.1 bugs it works around: try the tests again after an ffmpeg upgrade.
+- The tests in `exports.test.ts` use a video whose pictures show their own number and whose sound changes level at each frame, so they check exactly what is kept.
+
 ## Data folder
 
 | Path | Content |
 | --- | --- |
 | `projects/<id>/project.json` | The Project's data |
 | `projects/<id>/source.mp4` | The Source copy, there only once its download has ended |
+| `projects/<id>/exports/<export id>.mp4` | A finished Export, there only once it is complete |
 | `projects/<id>/thumbnail.jpg` | A frame of the Source copy, for the list of Projects; missing when it could not be made |
 | `.youcrop-yt-dlp/<channel>` | The updated yt-dlp program, kept for the next start. Safe to delete while the server is stopped |
 | `.youcrop-tmp/` | Partial downloads and other temporary files, emptied when the server starts |

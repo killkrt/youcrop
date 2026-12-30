@@ -42,6 +42,15 @@ export async function probeMp4(
   return { media, videoCodec: video?.codec_name ?? 'unknown' };
 }
 
+/** The duration in seconds of a file made by this app, of any kind. */
+export async function probeDuration(ffprobePath: string, path: string): Promise<number> {
+  const args = ['-v', 'error', '-of', 'csv=p=0', '-show_entries', 'format=duration', path];
+  const { stdout } = await run(ffprobePath, args);
+  const duration = Number(stdout);
+  if (!(duration > 0)) throw new Error(`Nothing to play in ${path}`);
+  return duration;
+}
+
 const THUMBNAIL_TIMEOUT_MS = 30_000;
 
 /**

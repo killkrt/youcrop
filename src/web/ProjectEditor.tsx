@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { frameCount } from '../shared/frames.ts';
 import type { Media, Project } from '../shared/project.ts';
 import { addSegment, deleteSegment } from '../shared/segments.ts';
+import { Exports } from './Exports.tsx';
 import { MarkControls } from './MarkControls.tsx';
 import { Playback } from './playback.ts';
 import { Player } from './Player.tsx';
@@ -58,6 +59,7 @@ export function ProjectEditor({ project, media }: { project: Project; media: Med
           setRefusal(change((segments) => deleteSegment(segments, index)));
         }}
       />
+      <Exports projectId={project.id} segments={segments} />
     </>
   );
 }

@@ -3,6 +3,7 @@ import type { ListedProject } from '../shared/project.ts';
 import { deleteProject, fetchProjects, messageOf, ServerError, thumbnailUrl } from './api.ts';
 import { DeleteButton } from './DeleteButton.tsx';
 import { Link } from './navigation.tsx';
+import { formatSize } from './size-format.ts';
 
 const REFRESH_MS = 2000;
 
@@ -97,20 +98,4 @@ function formatDuration(duration: number): string {
   const twoDigits = (number: number) => String(number).padStart(2, '0');
   const tail = twoDigits(total % 60);
   return hours > 0 ? `${hours}:${twoDigits(minutes)}:${tail}` : `${minutes}:${tail}`;
-}
-
-/** As in "340 kB" or "1.2 GB". */
-function formatSize(bytes: number): string {
-  const units = ['kilobyte', 'megabyte', 'gigabyte', 'terabyte'];
-  let size = bytes / 1000;
-  let unit = 0;
-  while (size >= 999.5 && unit < units.length - 1) {
-    size /= 1000;
-    unit += 1;
-  }
-  return new Intl.NumberFormat('en', {
-    style: 'unit',
-    unit: units[unit]!,
-    maximumFractionDigits: size < 10 ? 1 : 0,
-  }).format(size);
 }

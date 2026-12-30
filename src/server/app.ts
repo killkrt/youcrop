@@ -3,6 +3,8 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { ServerStatus } from '../shared/status.ts';
 import { CookiesFile } from './cookies-file.ts';
 import type { Downloader } from './downloader.ts';
+import { ExportJobs } from './export-jobs.ts';
+import { exportRoutes } from './exports.ts';
 import { Jobs } from './jobs.ts';
 import { LinkLookup, linkRoutes } from './links.ts';
 import { readFfmpegVersion, readYtDlpVersion } from './programs.ts';
@@ -41,6 +43,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     projects,
     workDirs,
   });
+  const exportJobs = new ExportJobs({ ffmpegPath, ffprobePath, jobs, projects, workDirs });
 
   app.addHook('onReady', () => workDirs.clear());
   app.addHook('onClose', () => jobs.stopAll());
@@ -55,8 +58,9 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   linkRoutes(app, { links, projects });
-  projectRoutes(app, { downloads, links, projects });
+  projectRoutes(app, { downloads, exportJobs, links, projects });
   segmentRoutes(app, projects);
+  exportRoutes(app, exportJobs);
 
   app.register(fastifyStatic, { root: options.webDir });
   // The interface has its own pages: opening one by its address starts at the same file.

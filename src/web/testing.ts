@@ -10,8 +10,10 @@ type Answer = unknown | ((body: unknown) => unknown);
  * JSON to send, a Response, or a function from the request's body to those.
  */
 export function fakeServer(answers: Record<string, Answer>): void {
+  // Every Project page asks for its Exports: tests about something else need not say so.
+  const all: Record<string, Answer> = { 'GET /api/projects/p1/exports': [], ...answers };
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
-    const answer = answers[`${init.method ?? 'GET'} ${url}`];
+    const answer = all[`${init.method ?? 'GET'} ${url}`];
     if (answer === undefined) return failure(404, 'Not found');
     const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
     const result = await (typeof answer === 'function' ? answer(body) : answer);

@@ -57,7 +57,7 @@ export class SourceDownloads {
   }
 
   /** Where the Source copy stands. */
-  stateOf({ id, source }: StoredProject): SourceCopy {
+  stateOf({ id, source }: Pick<StoredProject, 'id' | 'source'>): SourceCopy {
     if (source.media !== null) return { status: 'ready', media: source.media };
     const job = this.#options.jobs.get(jobKey(id));
     if (job !== undefined) return { status: 'downloading', progress: job.progress };
