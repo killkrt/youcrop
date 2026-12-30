@@ -1,4 +1,4 @@
-import type { LinkedVideo, NewProject, Project } from '../shared/project.ts';
+import type { LinkAnswer, ListedProject, NewProject, Project } from '../shared/project.ts';
 import type { ServerStatus } from '../shared/status.ts';
 
 /** The server answered, with an error. The message is written for the user. */
@@ -8,8 +8,12 @@ export function fetchStatus(): Promise<ServerStatus> {
   return request('GET', '/api/status');
 }
 
-export function lookUpLink(link: string): Promise<LinkedVideo> {
+export function lookUpLink(link: string): Promise<LinkAnswer> {
   return request('POST', '/api/links', { link });
+}
+
+export function fetchProjects(): Promise<ListedProject[]> {
+  return request('GET', '/api/projects');
 }
 
 export function createProject(project: NewProject): Promise<Project> {
@@ -20,6 +24,10 @@ export function fetchProject(id: string): Promise<Project> {
   return request('GET', projectUrl(id));
 }
 
+export function deleteProject(id: string): Promise<void> {
+  return request('DELETE', projectUrl(id));
+}
+
 export function retryDownload(id: string): Promise<Project> {
   return request('POST', `${projectUrl(id)}/download`);
 }
@@ -27,6 +35,10 @@ export function retryDownload(id: string): Promise<Project> {
 /** Address of the Source copy, for the player. */
 export function sourceUrl(id: string): string {
   return `${projectUrl(id)}/source`;
+}
+
+export function thumbnailUrl(id: string): string {
+  return `${projectUrl(id)}/thumbnail`;
 }
 
 /** What to tell the user about a failed request. */
@@ -46,6 +58,8 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
       body: JSON.stringify(body),
     }),
   });
+  // 204: done, with nothing to say.
+  if (response.status === 204) return undefined as T;
   if (response.ok) return response.json();
   // Something in front of the server may answer without its JSON.
   const { message } = await response.json().catch(() => ({}));

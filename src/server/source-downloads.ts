@@ -1,7 +1,7 @@
 import type { SourceCopy } from '../shared/project.ts';
 import { DownloadError, type Downloader } from './downloader.ts';
 import type { Jobs } from './jobs.ts';
-import { probeMp4 } from './media.ts';
+import { makeThumbnail, probeMp4 } from './media.ts';
 import type { ProjectStore, StoredProject } from './project-store.ts';
 import type { WorkDirs } from './work-dirs.ts';
 
@@ -10,6 +10,7 @@ const PLAYABLE_CODECS = ['h264', 'vp9'];
 
 export interface SourceDownloadsOptions {
   downloader: Downloader;
+  ffmpegPath: string;
   ffprobePath: string;
   jobs: Jobs;
   projects: ProjectStore;
@@ -26,7 +27,7 @@ export class SourceDownloads {
 
   /** Starts the download, unless it is already running. */
   start({ id, source }: StoredProject): boolean {
-    const { downloader, ffprobePath, jobs, projects, workDirs } = this.#options;
+    const { downloader, ffmpegPath, ffprobePath, jobs, projects, workDirs } = this.#options;
     return jobs.start(jobKey(id), async ({ signal, onProgress }) => {
       try {
         await workDirs.use(async (workDir) => {
@@ -38,7 +39,9 @@ export class SourceDownloads {
               `Browsers cannot play this video (its format is ${videoCodec})`,
             );
           }
-          await projects.addSourceCopy(id, file, media);
+          const { duration } = media;
+          const thumbnail = await makeThumbnail(ffmpegPath, { file, duration, workDir, signal });
+          await projects.addSourceCopy(id, { file, media, thumbnail });
         });
       } catch (error) {
         // Stopped on purpose: that is not an outcome to record.
@@ -46,6 +49,11 @@ export class SourceDownloads {
         await projects.setDownloadError(id, messageFor(error));
       }
     });
+  }
+
+  /** Stops the Project's download, if it is running, and waits until it has ended. */
+  stop(id: string): Promise<void> {
+    return this.#options.jobs.stop(jobKey(id));
   }
 
   /** Where the Source copy stands. */
