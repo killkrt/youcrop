@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { messageOf } from './api.ts';
+import { Icon } from './Icon.tsx';
 
 export interface DeleteButtonProps {
   /** Asked before anything is deleted. */
@@ -14,8 +15,9 @@ export function DeleteButton({ question, onDelete }: DeleteButtonProps) {
 
   if (step === 'idle') {
     return (
-      <div>
-        <button type="button" onClick={() => setStep('asking')}>
+      <div className="confirm">
+        <button type="button" className="danger" onClick={() => setStep('asking')}>
+          <Icon name="trash" />
           Delete
         </button>
         {error !== null && <p role="alert">{error}</p>}
@@ -35,11 +37,11 @@ export function DeleteButton({ question, onDelete }: DeleteButtonProps) {
   };
   const deleting = step === 'deleting';
   return (
-    <div>
+    <div className="confirm">
       <p>{question}</p>
-      <button type="button" onClick={confirm} disabled={deleting}>
+      <button type="button" className="danger" onClick={confirm} disabled={deleting}>
         {deleting ? 'Deleting…' : 'Yes, delete'}
-      </button>{' '}
+      </button>
       <button type="button" onClick={() => setStep('idle')} disabled={deleting} autoFocus>
         Cancel
       </button>

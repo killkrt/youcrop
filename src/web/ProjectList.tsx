@@ -1,6 +1,7 @@
 import { isInProgress, type ListedProject } from '../shared/project.ts';
 import { deleteProject, fetchProjects, thumbnailUrl } from './api.ts';
 import { DeleteButton } from './DeleteButton.tsx';
+import { Icon } from './Icon.tsx';
 import { Link } from './navigation.tsx';
 import { formatSize } from './size-format.ts';
 import { formatDuration } from './time-format.ts';
@@ -11,10 +12,13 @@ export function ProjectList() {
   const { value: projects, error, reload } = usePolling(PROJECTS);
 
   return (
-    <section>
-      <h2>Projects</h2>
+    <section className="panel">
+      <h2 className="panel-title">
+        <Icon name="folder" />
+        Projects
+      </h2>
       {error !== null && <p role="alert">The Projects cannot be shown: {error}</p>}
-      {projects?.length === 0 && <p>No Projects yet</p>}
+      {projects?.length === 0 && <p className="empty">No Projects yet</p>}
       <ul className="projects">
         {projects?.map((project) => (
           <li key={project.id}>
@@ -28,7 +32,9 @@ export function ProjectList() {
               <span>
                 <strong>{project.title}</strong>
                 <br />
-                {sourceLabel(project)} · {formatSize(project.diskSpace)}
+                <span className="project-meta">
+                  {sourceLabel(project)} · {formatSize(project.diskSpace)}
+                </span>
               </span>
             </Link>
             <DeleteButton

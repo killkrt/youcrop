@@ -17,9 +17,11 @@ const EARLY_SECONDS = 0.03;
 export class Preview {
   readonly #playback: Playback;
   readonly #listeners = new Set<() => void>();
-  #segments: readonly Segment[] = [];
+  #all: readonly Segment[] = [];
   /** Ends the Preview that is on. */
   #off: AbortController | null = null;
+  /** While a single Segment is played: where it was when that began. */
+  #only: Segment | null = null;
   /**
    * The last frame known to be reached, by playing or by a seek. What comes
    * next is decided from here and not from the playhead alone, which may have
@@ -33,8 +35,10 @@ export class Preview {
     this.#playback = playback;
   }
 
-  get on(): boolean {
-    return this.#off !== null;
+  /** What is being played: all the Segments, one of them, or nothing. */
+  get on(): PreviewState['on'] {
+    if (this.#off === null) return null;
+    return this.#only === null ? 'all' : 'one';
   }
 
   /** Calls back when `on` changes. */
@@ -45,18 +49,33 @@ export class Preview {
 
   /** Takes the Segments as they are now, at once. A Preview left with none ends. */
   setSegments(segments: readonly Segment[]): void {
-    this.#segments = segments;
+    this.#all = segments;
     if (!this.on) return;
-    if (segments.length === 0) this.stop();
+    if (this.#segments.length === 0) this.stop();
     else this.#follow();
   }
 
-  /** Plays from the first Segment. */
-  readonly start = (): void => {
-    const { video } = this.#playback;
-    const first = this.#segments[0];
-    if (this.on || video === null || first === undefined) return;
+  /** The Segments to play: all, or what the changes have left of the only one. */
+  get #segments(): readonly Segment[] {
+    const only = this.#only;
+    if (only === null) return this.#all;
+    return this.#all.filter(({ start, end }) => start < only.end && end > only.start);
+  }
 
+  /** Plays all the Segments, from the first. */
+  readonly start = (): void => this.#start(null);
+
+  /** Plays a single Segment. */
+  readonly startOne = (segment: Segment): void => this.#start(segment);
+
+  /** Takes the place of the Preview that is on, if any. */
+  #start(only: Segment | null): void {
+    const { video } = this.#playback;
+    const first = only ?? this.#all[0];
+    if (video === null || first === undefined) return;
+
+    this.#off?.abort();
+    this.#only = only;
     this.#off = new AbortController();
     const { signal } = this.#off;
     signal.addEventListener('abort', this.#playback.subscribe(this.#follow));
@@ -73,13 +92,14 @@ export class Preview {
 
     this.#playFrom(first.start);
     this.#notify();
-  };
+  }
 
   /** Leaves the Preview and pauses the player where it is. */
   readonly stop = (): void => {
     if (this.#off === null) return;
     this.#off.abort();
     this.#off = null;
+    this.#only = null;
     this.#playback.video?.pause();
     this.#notify();
   };
@@ -106,8 +126,8 @@ export class Preview {
       this.#playFrom(next.start);
       return;
     }
-    this.stop();
     const last = this.#segments.at(-1);
+    this.stop();
     if (last !== undefined && this.#playback.frame !== last.end - 1) {
       this.#playback.seek(last.end - 1);
     }
@@ -158,8 +178,10 @@ function keptUntil(segments: readonly Segment[], frame: number): number {
 }
 
 export interface PreviewState {
-  on: boolean;
+  /** What is being played: all the Segments, one of them, or nothing. */
+  on: 'all' | 'one' | null;
   start(): void;
+  startOne(segment: Segment): void;
   stop(): void;
 }
 
@@ -169,5 +191,5 @@ export function usePreview(playback: Playback, segments: readonly Segment[]): Pr
   const on = useSyncExternalStore(preview.subscribe, () => preview.on);
   useLayoutEffect(() => preview.setSegments(segments), [preview, segments]);
   useEffect(() => preview.stop, [preview]);
-  return { on, start: preview.start, stop: preview.stop };
+  return { on, start: preview.start, startOne: preview.startOne, stop: preview.stop };
 }

@@ -5,6 +5,7 @@ import { ActionButton } from './ActionButton.tsx';
 import { cancelExport, createExport, deleteExport, exportFileUrl, retryExport } from './api.ts';
 import { DeleteButton } from './DeleteButton.tsx';
 import { NewExportForm, TYPE_NAMES } from './NewExportForm.tsx';
+import { Icon } from './Icon.tsx';
 import { formatSize } from './size-format.ts';
 import { formatTime } from './time-format.ts';
 import { useExports } from './use-exports.ts';
@@ -21,8 +22,11 @@ export function Exports({ projectId, media, segments }: ExportsProps) {
   const { exports, error, reload } = useExports(projectId);
 
   return (
-    <section>
-      <h2>Exports</h2>
+    <section className="panel">
+      <h2 className="panel-title">
+        <Icon name="download" />
+        Exports
+      </h2>
       <NewExportForm
         media={media}
         segments={segments}

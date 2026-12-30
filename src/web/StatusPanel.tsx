@@ -19,7 +19,7 @@ export function StatusPanel() {
   if (unreachable) return <p role="alert">Cannot reach the server</p>;
   if (status === null) return <p>Connecting to the server…</p>;
   return (
-    <section>
+    <section className="status">
       <p>Server connected</p>
       <ul>
         <li>yt-dlp {status.ytDlpVersion ?? 'not found'}</li>

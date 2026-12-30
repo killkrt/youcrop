@@ -90,6 +90,13 @@ Packages used only by the page go in `devDependencies`: Vite bundles them, and t
 - Every `change` can be undone. The history is in `use-segments.ts`, lives as long as the Project page is open, and follows the rules in `segments.ts`. Undoing and redoing save like any other change.
 - A Carve removes the marked range from every Segment it reaches, so one range can shorten two Segments and remove those between them.
 - `preview.ts` plays the Preview by seeking over what is outside the Segments. It acts only while the player plays, and leaves a Segment about two repaints early, so that the first frame outside is not seen. A player that goes on drawing frames outside while a seek waits for the Source (WebKit does) is made black and silent until it gets there. It follows every change of the Segments at once.
+- The play button of a Segment is a Preview of that Segment alone. If the Segments change meanwhile, it plays what is left of that Segment, and ends when nothing is.
+
+## Look of the page
+
+- The page is always dark. Its colours are variables at the top of `src/web/styles.css`: use those, not new values.
+- Icons are in `src/web/Icon.tsx`, drawn by hand on a square of 24, so no icon package is needed. They are hidden from screen readers: a button with only an icon needs an `aria-label` and a `title`.
+- The bar under the video is the browser's own, so it looks different in Chrome and Safari.
 
 ## Keyboard shortcuts
 

@@ -10,7 +10,7 @@ export function ProjectPage({ id }: { id: string }) {
 
   return (
     <>
-      {project !== null && <h1>{project.title}</h1>}
+      {project !== null && <h1 className="project-title">{project.title}</h1>}
       {error !== null && <p role="alert">{error}</p>}
       {project !== null && (
         <SourceView

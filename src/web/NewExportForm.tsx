@@ -34,8 +34,8 @@ export function NewExportForm({ media, segments, onExport }: NewExportFormProps)
 
   return (
     <>
-      <div className="controls">
-        <label>
+      <div className="export-form">
+        <label className="inline-field">
           Export as{' '}
           <select value={type} onChange={(event) => setType(event.target.value as ExportType)}>
             {Object.entries(TYPE_NAMES).map(([value, name]) => (
@@ -46,7 +46,7 @@ export function NewExportForm({ media, segments, onExport }: NewExportFormProps)
           </select>
         </label>
         {type === 'gif' && (
-          <label>
+          <label className="inline-field">
             Size{' '}
             <select
               value={gifSize}
@@ -62,11 +62,13 @@ export function NewExportForm({ media, segments, onExport }: NewExportFormProps)
         )}
         <ActionButton
           label="Export"
+          icon="download"
+          primary
           disabled={segments.length === 0 || noSound}
           onAction={() => onExport({ type, ...(type === 'gif' && { gifSize }), segments })}
         />
       </div>
-      <div aria-live="polite">
+      <div className="export-notes" aria-live="polite">
         {noSound && <p>This Source has no sound, so there is no audio to export.</p>}
         {type === 'gif' && seconds > LONG_GIF_SECONDS && (
           <p>

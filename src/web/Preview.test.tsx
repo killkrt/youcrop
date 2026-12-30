@@ -294,3 +294,51 @@ test('what a player still draws outside the Segments during a skip is not seen n
   await click('Stop Preview');
   expect(covered()).toEqual([false, false]);
 });
+
+test('a single Segment can be played, and it stops on its last frame', async () => {
+  await openProject([
+    { start: 10, end: 15 },
+    { start: 15, end: 20 },
+    { start: 30, end: 40 },
+  ]);
+
+  await click('Play Segment 2');
+  expect(shown()).toBe('playing at 15');
+  expect(screen.getByRole('status')).toHaveTextContent('only one Segment');
+  playTo(0.79);
+
+  expect(shown()).toBe('paused at 19');
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+});
+
+test('playing a Segment takes the place of what a Preview was playing', async () => {
+  await openProject([
+    { start: 10, end: 15 },
+    { start: 30, end: 40 },
+  ]);
+
+  await click('Preview');
+  await click('Play Segment 2');
+  expect(shown()).toBe('playing at 30');
+  await click('Play Segment 1');
+  expect(shown()).toBe('playing at 10');
+  playTo(0.59);
+  expect(shown()).toBe('paused at 14');
+
+  await click('Preview');
+  playTo(0.59);
+  expect(shown()).toBe('playing at 30');
+});
+
+test('a Segment played alone ends when it is deleted', async () => {
+  await openProject([
+    { start: 10, end: 15 },
+    { start: 30, end: 40 },
+  ]);
+
+  await click('Play Segment 1');
+  await click('Delete Segment 1');
+
+  expect(player().paused).toBe(true);
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+});

@@ -1,6 +1,7 @@
 import { type SubmitEvent, useEffect, useState } from 'react';
 import type { LinkAnswer, LinkedVideo, Quality } from '../shared/project.ts';
 import { createProject, lookUpLink, messageOf } from './api.ts';
+import { Icon } from './Icon.tsx';
 import { navigate } from './navigation.tsx';
 
 /** Long enough not to look up a link while it is being typed. */
@@ -33,7 +34,7 @@ export function NewProjectForm() {
   }, [link, isLink]);
 
   return (
-    <section>
+    <section className="panel">
       <label className="field">
         Video link
         <input
@@ -58,15 +59,21 @@ function FoundVideo({ link, video }: { link: string; video: LinkAnswer }) {
 
   if (existingProjectId === null || createAnyway) return <CreateProject link={link} video={video} />;
   return (
-    <div>
-      <p>{video.title}</p>
+    <div className="found">
+      <p className="found-title">{video.title}</p>
       <p role="alert">This video already has a Project</p>
-      <button type="button" onClick={() => navigate(`/projects/${existingProjectId}`)}>
-        Open the existing Project
-      </button>{' '}
-      <button type="button" onClick={() => setCreateAnyway(true)}>
-        Create a new Project
-      </button>
+      <div className="actions">
+        <button
+          type="button"
+          className="primary"
+          onClick={() => navigate(`/projects/${existingProjectId}`)}
+        >
+          Open the existing Project
+        </button>
+        <button type="button" onClick={() => setCreateAnyway(true)}>
+          Create a new Project
+        </button>
+      </div>
     </div>
   );
 }
@@ -90,8 +97,8 @@ function CreateProject({ link, video }: { link: string; video: LinkedVideo }) {
   };
 
   return (
-    <form onSubmit={create}>
-      <p>{video.title}</p>
+    <form className="found" onSubmit={create}>
+      <p className="found-title">{video.title}</p>
       <label className="field">
         Source quality
         <select
@@ -105,7 +112,8 @@ function CreateProject({ link, video }: { link: string; video: LinkedVideo }) {
           ))}
         </select>
       </label>
-      <button type="submit" disabled={creating}>
+      <button type="submit" className="primary" disabled={creating}>
+        <Icon name="plus" />
         Create Project
       </button>
       {error !== null && <p role="alert">{error}</p>}

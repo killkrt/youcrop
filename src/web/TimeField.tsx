@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { type FrameGrid, nearestFrameStart, timeOf } from '../shared/frames.ts';
+import { Icon } from './Icon.tsx';
 import { formatTime, parseTime } from './time-format.ts';
 
 export interface TimeFieldProps {
@@ -37,20 +38,23 @@ export function TimeField({ media, label, frame, onChange }: TimeFieldProps) {
   const refused = typed?.refused ?? null;
   return (
     <>
-      <input
-        className="time"
-        aria-label={label}
-        aria-invalid={refused !== null}
-        aria-describedby={refused === null ? undefined : reasonId}
-        value={typed?.text ?? formatTime(timeOf(media, frame))}
-        onChange={({ target }) => setDraft({ text: target.value, frame, refused: null })}
-        onBlur={confirm}
-        onKeyDown={({ key, currentTarget }) => {
-          // Drawn at once: leaving the field must find nothing left to confirm.
-          if (key === 'Enter' && flushSync(confirm)) currentTarget.blur();
-          if (key === 'Escape') setDraft(null);
-        }}
-      />
+      <span className="time-field">
+        <Icon name="clock" />
+        <input
+          className="time"
+          aria-label={label}
+          aria-invalid={refused !== null}
+          aria-describedby={refused === null ? undefined : reasonId}
+          value={typed?.text ?? formatTime(timeOf(media, frame))}
+          onChange={({ target }) => setDraft({ text: target.value, frame, refused: null })}
+          onBlur={confirm}
+          onKeyDown={({ key, currentTarget }) => {
+            // Drawn at once: leaving the field must find nothing left to confirm.
+            if (key === 'Enter' && flushSync(confirm)) currentTarget.blur();
+            if (key === 'Escape') setDraft(null);
+          }}
+        />
+      </span>
       {refused !== null && (
         <span id={reasonId} role="alert">
           {refused}

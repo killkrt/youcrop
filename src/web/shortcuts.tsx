@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useEffectEvent, useRef } from 'react';
+import { Icon } from './Icon.tsx';
 
 /** One line of the page's table of shortcuts. */
 export interface Shortcut {
@@ -53,8 +54,11 @@ export function useShortcuts(shortcuts: readonly Shortcut[]): void {
 /** What the user can press, always in sight. */
 export function ShortcutList({ shortcuts }: { shortcuts: readonly Shortcut[] }) {
   return (
-    <section>
-      <h2>Keyboard shortcuts</h2>
+    <section className="panel">
+      <h2 className="panel-title">
+        <Icon name="keyboard" />
+        Keyboard shortcuts
+      </h2>
       <dl className="shortcuts">
         {shortcuts.map(({ keys, does }) => (
           <div key={does}>

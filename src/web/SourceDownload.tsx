@@ -11,18 +11,18 @@ export interface SourceDownloadProps {
 export function SourceDownload({ copy, onCancel, onRetry }: SourceDownloadProps) {
   if (copy.status === 'failed' || copy.status === 'cancelled') {
     return (
-      <section>
+      <section className="panel">
         {copy.status === 'failed' ? (
           <p role="alert">The download failed: {copy.message}</p>
         ) : (
           <p>The download was cancelled.</p>
         )}
-        <ActionButton key="retry" label="Retry the download" onAction={onRetry} />
+        <ActionButton key="retry" label="Retry the download" primary onAction={onRetry} />
       </section>
     );
   }
   return (
-    <section>
+    <section className="panel">
       {copy.status === 'waiting' ? (
         <p>Waiting for another download to end…</p>
       ) : (
