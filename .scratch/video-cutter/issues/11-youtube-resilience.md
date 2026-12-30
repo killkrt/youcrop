@@ -21,4 +21,4 @@ Two defences against the usual YouTube breakages: an optional cookies file for w
 
 ## Answer
 
-Optional cookies file (`docs/cookies.md`) and yt-dlp update at container start, nightly channel by default. Not tried with real cookies or a real sign-in request. Merged in 26ab7e5.
+Optional cookies file (`docs/cookies.md`) and yt-dlp update at container start, nightly channel by default. Not tried with real cookies or a real sign-in request. Merged in a1ae61a.

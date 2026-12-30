@@ -20,4 +20,4 @@ Ways to move a Segment's start and end exactly where the user wants, plus keyboa
 
 ## Answer
 
-Edge dragging, typed times, frame stepping and shortcuts. After the code review, each Segment also has "Set start" and "Set end", which bring an edge to the frame on screen (spec story 11). Merged in 9fd5500.
+Edge dragging, typed times, frame stepping and shortcuts. After the code review, each Segment also has "Set start" and "Set end", which bring an edge to the frame on screen (spec story 11). Merged in a45cdde.

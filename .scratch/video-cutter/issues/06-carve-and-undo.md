@@ -22,4 +22,4 @@ Carve: the user marks a range inside a Segment and removes it, which splits the 
 
 ## Answer
 
-Carve, undo and redo. Decided with the user: Carve removes the marked range from every Segment it reaches; the spec was updated. Merged in 520c7c4.
+Carve, undo and redo. Decided with the user: Carve removes the marked range from every Segment it reaches; the spec was updated. Merged in 55c9b44.

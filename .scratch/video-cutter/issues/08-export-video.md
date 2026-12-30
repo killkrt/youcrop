@@ -23,4 +23,4 @@ The user makes an Export of type video. The server joins the Segments in time or
 
 ## Answer
 
-MP4 Exports, cut to the exact frame. Sources with a variable frame rate give a steady-rate file. Merged in bd31b61.
+MP4 Exports, cut to the exact frame. Sources with a variable frame rate give a steady-rate file. Merged in 61dcc74.

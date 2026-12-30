@@ -19,4 +19,4 @@ The home page lists the saved Projects and lets the user open or delete them. Pa
 
 ## Answer
 
-Home page with the Project list, delete with confirmation, and the duplicate-link warning. The thumbnail is a frame of the Source copy, not the site's cover image. Merged in 9980baf.
+Home page with the Project list, delete with confirmation, and the duplicate-link warning. The thumbnail is a frame of the Source copy, not the site's cover image. Merged in 6ed6815.

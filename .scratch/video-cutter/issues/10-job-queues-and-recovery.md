@@ -20,4 +20,4 @@ Limits and recovery for the long-running jobs: one download and one Export may r
 
 ## Answer
 
-One queue for downloads and one for Exports, with cancel and restart recovery. A cancelled job has its own state and can be retried. Merged in c11171d.
+One queue for downloads and one for Exports, with cancel and restart recovery. A cancelled job has its own state and can be retried. Merged in 71d7a81.

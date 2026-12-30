@@ -22,4 +22,4 @@ A timeline bar under the player showing the playhead and the Project's Segments.
 
 ## Answer
 
-Timeline, marks and automatic saving. Segments are stored in whole frames, with an exclusive end (`src/shared/segments.ts`). Merged in 21568ca.
+Timeline, marks and automatic saving. Segments are stored in whole frames, with an exclusive end (`src/shared/segments.ts`). Merged in 1de4473.

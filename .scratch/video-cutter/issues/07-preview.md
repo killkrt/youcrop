@@ -19,4 +19,4 @@ A Preview mode in the player that plays only the Segments, in time order, skippi
 
 ## Answer
 
-Preview plays only the Segments and follows every change at once. Known limit: a frame outside the Segments can show briefly at a join in Chromium. Merged in 3aa6fdb.
+Preview plays only the Segments and follows every change at once. Known limit: a frame outside the Segments can show briefly at a join in Chromium. Merged in 4d34ce6.

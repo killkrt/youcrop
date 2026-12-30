@@ -21,4 +21,4 @@ The user pastes a link, picks a Source quality (best up to 1080p preselected), a
 
 ## Answer
 
-Projects are created from a link, downloaded as a job and played from the server copy. Checked with real YouTube videos at 1080p and 1440p. Merged in 40b56ba.
+Projects are created from a link, downloaded as a job and played from the server copy. Checked with real YouTube videos at 1080p and 1440p. Merged in d480e11.

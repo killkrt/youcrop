@@ -19,4 +19,4 @@ The thinnest end-to-end app: a Node server that serves a React page, packaged as
 
 ## Answer
 
-Node server (Fastify), React page and one Docker image with yt-dlp and ffmpeg. See `docs/development.md`. Merged in 9780221.
+Node server (Fastify), React page and one Docker image with yt-dlp and ffmpeg. See `docs/development.md`. Merged in f0a2d10.

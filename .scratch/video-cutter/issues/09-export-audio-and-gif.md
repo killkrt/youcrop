@@ -21,4 +21,4 @@ Two more Export types in the same Export flow: audio only as MP3, and GIF in thr
 
 ## Answer
 
-MP3 Exports, and GIF Exports 320, 480 or 640 pixels wide, with a rough size estimate above 30 seconds. Merged in 27edd3a.
+MP3 Exports, and GIF Exports 320, 480 or 640 pixels wide, with a rough size estimate above 30 seconds. Merged in f868f4a.
