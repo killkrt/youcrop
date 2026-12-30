@@ -1,0 +1,9 @@
+node_modules/
+dist/
+data/
+*.log
+.DS_Store
+.env
+# Cookies work like a password. They belong outside this folder, but just in case.
+*cookies*.txt
+.claude/worktrees/

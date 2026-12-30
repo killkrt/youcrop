@@ -1,0 +1,63 @@
+import { isInProgress, type ListedProject } from '../shared/project.ts';
+import { deleteProject, fetchProjects, thumbnailUrl } from './api.ts';
+import { DeleteButton } from './DeleteButton.tsx';
+import { Link } from './navigation.tsx';
+import { formatSize } from './size-format.ts';
+import { formatDuration } from './time-format.ts';
+import { type Followed, usePolling } from './use-polling.ts';
+
+/** The saved Projects, to open or delete. */
+export function ProjectList() {
+  const { value: projects, error, reload } = usePolling(PROJECTS);
+
+  return (
+    <section>
+      <h2>Projects</h2>
+      {error !== null && <p role="alert">The Projects cannot be shown: {error}</p>}
+      {projects?.length === 0 && <p>No Projects yet</p>}
+      <ul className="projects">
+        {projects?.map((project) => (
+          <li key={project.id}>
+            <Link to={`/projects/${project.id}`}>
+              {project.hasThumbnail ? (
+                // The title is right beside it.
+                <img className="thumbnail" src={thumbnailUrl(project.id)} alt="" loading="lazy" />
+              ) : (
+                <span className="thumbnail" />
+              )}
+              <span>
+                <strong>{project.title}</strong>
+                <br />
+                {sourceLabel(project)} · {formatSize(project.diskSpace)}
+              </span>
+            </Link>
+            <DeleteButton
+              question="Delete this Project and all its files?"
+              onDelete={async () => {
+                await deleteProject(project.id);
+                reload();
+              }}
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const PROJECTS: Followed<ListedProject[]> = {
+  read: fetchProjects,
+  isMoving: (projects) => projects.some(({ source }) => isInProgress(source.copy)),
+  refreshMs: 2000,
+};
+
+/** The duration of the Source, or why there is none yet. */
+function sourceLabel({ source: { copy } }: ListedProject): string {
+  if (copy.status === 'ready') return formatDuration(copy.media.duration);
+  if (copy.status === 'failed') return 'Download failed';
+  if (copy.status === 'cancelled') return 'Download cancelled';
+  if (copy.status === 'waiting') return 'Waiting to download';
+  return copy.progress === null
+    ? 'Downloading…'
+    : `Downloading: ${Math.floor(copy.progress * 100)}%`;
+}

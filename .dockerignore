@@ -1,0 +1,11 @@
+# Allow-list: only what the image build needs.
+*
+!package.json
+!package-lock.json
+!vite.config.ts
+!src
+**/*.test.ts
+**/*.test.tsx
+# Never in the image, wherever they are.
+**/.env*
+**/*cookies*.txt

@@ -1,0 +1,24 @@
+name: youcrop
+
+services:
+  youcrop:
+    build: .
+    image: youcrop
+    ports:
+      - "${YOUCROP_PORT:-3000}:3000"
+    volumes:
+      # A host folder when YOUCROP_DATA is a path, otherwise the "data" volume below.
+      - "${YOUCROP_DATA:-data}:/data"
+      # The cookies file, or an empty device that the app reads as "no cookies".
+      - type: bind
+        source: ${YOUCROP_COOKIES:-/dev/null}
+        target: /config/cookies.txt
+        read_only: true
+        bind:
+          # A wrong path is an error, not a new folder with that name.
+          create_host_path: false
+    environment:
+      YTDLP_UPDATE: ${YOUCROP_YTDLP_UPDATE:-nightly}
+
+volumes:
+  data:
