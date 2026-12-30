@@ -57,3 +57,7 @@ Download only videos you have the right to use, and respect the terms of the sit
 - [Glossary](GLOSSARY.md) and [design decisions](docs/adr/)
 
 Made with Node, React, [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [FFmpeg](https://ffmpeg.org).
+
+## License
+
+[MIT](LICENSE)
