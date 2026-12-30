@@ -44,5 +44,34 @@ export const readyCopy: SourceCopy = {
 export function movePlayhead(seconds: number): void {
   const player = screen.getByLabelText<HTMLVideoElement>('Source player');
   player.currentTime = seconds;
+  fireEvent.seeking(player);
+  fireEvent.timeUpdate(player);
+  fireEvent.seeked(player);
+}
+
+/**
+ * Makes the player play and pause, which jsdom does not: call it before the
+ * page opens. Time does not run by itself: see `playTo`.
+ */
+export function fakePlaying(): void {
+  const media = HTMLMediaElement.prototype;
+  const playing = new WeakSet<HTMLMediaElement>();
+  vi.spyOn(media, 'paused', 'get').mockImplementation(function (this: HTMLMediaElement) {
+    return !playing.has(this);
+  });
+  vi.spyOn(media, 'play').mockImplementation(async function (this: HTMLMediaElement) {
+    playing.add(this);
+    fireEvent.play(this);
+  });
+  vi.spyOn(media, 'pause').mockImplementation(function (this: HTMLMediaElement) {
+    if (playing.delete(this)) fireEvent.pause(this);
+  });
+}
+
+/** Lets the player play on to a time in seconds. */
+export function playTo(seconds: number): void {
+  const player = screen.getByLabelText<HTMLVideoElement>('Source player');
+  if (player.paused) throw new Error('The player is not playing');
+  player.currentTime = seconds;
   fireEvent.timeUpdate(player);
 }

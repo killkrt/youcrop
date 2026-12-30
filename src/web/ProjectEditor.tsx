@@ -5,6 +5,7 @@ import { addSegment, deleteSegment } from '../shared/segments.ts';
 import { MarkControls } from './MarkControls.tsx';
 import { Playback } from './playback.ts';
 import { Player } from './Player.tsx';
+import { PreviewControls } from './PreviewControls.tsx';
 import { SegmentsList } from './SegmentsList.tsx';
 import { Timeline } from './Timeline.tsx';
 import { useMarks } from './use-marks.ts';
@@ -28,6 +29,7 @@ export function ProjectEditor({ project, media }: { project: Project; media: Med
   return (
     <>
       <Player projectId={project.id} playback={playback} />
+      <PreviewControls playback={playback} segments={segments} />
       <Timeline media={media} playback={playback} segments={segments} marks={marks} />
       <MarkControls
         media={media}

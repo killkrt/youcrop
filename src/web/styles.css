@@ -51,6 +51,18 @@ progress {
   gap: 0.5rem 0.75rem;
 }
 
+.preview {
+  padding: 0.5rem;
+  /* There even when off, so that nothing moves when it turns on. */
+  border: 2px solid transparent;
+}
+
+.preview-on {
+  border-color: #2f7ed8;
+  background: color-mix(in srgb, #2f7ed8 20%, transparent);
+  font-weight: 600;
+}
+
 /* Digits of the same width: a running time does not shake. */
 .time {
   font-variant-numeric: tabular-nums;
