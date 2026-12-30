@@ -80,13 +80,38 @@ function downloadArgs(quality: Quality, workDir: string): string[] {
   ];
 }
 
-/** The formats whose smaller side is `quality`, each with the best sound if it has none. */
+/**
+ * The name sites give to a picture size: 1080 for 1920x1080, and also for a
+ * wide 1920x804, a 4:3 1440x1080 and a vertical 1080x1920. It is the height of
+ * the smallest 16:9 picture, upright or not, that the size fits in.
+ */
+function qualityOf(width: number, height: number): number {
+  const [short, long] = [Math.min(width, height), Math.max(width, height)];
+  return Math.max(short, Math.round((long * 9) / 16));
+}
+
+/** The shortest long side that is enough for this quality, by itself. */
+function longSideFrom(quality: number): number {
+  return Math.ceil((16 * quality - 8) / 9);
+}
+
+/**
+ * The formats that `qualityOf` gives this quality, each with the best sound if
+ * it has none. A filter of yt-dlp compares one side at a time with a number.
+ */
 function formatSelector(quality: Quality): string {
   if (quality === null) return 'bv*+ba/b';
-  const codec = `[vcodec~=?'${PLAYABLE_CODEC}']`;
-  const wide = `bv*[height=${quality}][width>=?${quality}]${codec}`;
-  const tall = `bv*[width=${quality}][height>${quality}]${codec}`;
-  return [`${wide}+ba`, `${tall}+ba`, wide, tall].join('/');
+  const [from, end] = [longSideFrom(quality), longSideFrom(quality + 1)];
+  const sizes = [
+    // The short side gives the name. A format that tells only its height counts as one of these.
+    `[height=${quality}][width>=?${quality}][width<?${end}]`,
+    `[width=${quality}][height>${quality}][height<${end}]`,
+    // The long side does.
+    `[width>=${from}][width<${end}][height<${quality}]`,
+    `[height>=${from}][height<${end}][width<${quality}]`,
+  ];
+  const videos = sizes.map((size) => `bv*${size}[vcodec~=?'${PLAYABLE_CODEC}']`);
+  return [...videos.map((video) => `${video}+ba`), ...videos].join('/');
 }
 
 /** Runs yt-dlp to its end. Throws a DownloadError with the reason when it fails. */
@@ -186,8 +211,10 @@ function readQualities(formats: Format[]): Quality[] {
   if (playable.length === 0) {
     throw new DownloadError('This video has no format that browsers can play');
   }
-  const sizes = playable.map(({ width, height }) => Math.min(width || Infinity, height!));
-  return [...new Set(sizes)].sort((a, b) => b - a);
+  const qualities = playable.map(({ width, height }) =>
+    width ? qualityOf(width, height!) : height!,
+  );
+  return [...new Set(qualities)].sort((a, b) => b - a);
 }
 
 interface FormatPlan {

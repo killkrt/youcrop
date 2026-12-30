@@ -1,8 +1,10 @@
 import type { Segment } from './segments.ts';
 
 /**
- * A picture size as sites name it: 1080 means "1080p", also for a vertical
- * video. Null means the video's only quality, whose size is not known.
+ * A picture size as sites name it: 1080 means "1080p". It is the height of the
+ * smallest 16:9 picture that the video fits in, so a wide 1920x804 is 1080 like
+ * a full 1920x1080; for a vertical video it is the width. Null means the
+ * video's only quality, whose size is not known.
  */
 export type Quality = number | null;
 
