@@ -1,12 +1,19 @@
 import { useState } from 'react';
 import { sourceUrl } from './api.ts';
+import type { Playback } from './playback.ts';
+
+export interface PlayerProps {
+  projectId: string;
+  playback: Playback;
+}
 
 /** Plays the server's copy of the Source (ADR-0001). */
-export function Player({ projectId }: { projectId: string }) {
+export function Player({ projectId, playback }: PlayerProps) {
   const [broken, setBroken] = useState(false);
   return (
     <section>
       <video
+        ref={playback.attach}
         className="player"
         aria-label="Source player"
         src={sourceUrl(projectId)}

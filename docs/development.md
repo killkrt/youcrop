@@ -74,6 +74,13 @@ npm run typecheck
 
 Packages used only by the page go in `devDependencies`: Vite bundles them, and the image installs only `dependencies`.
 
+## Frames and Segments
+
+- Segments are stored as frame numbers, not seconds. `start` is the first frame kept and `end` is the first frame after it, so the end is exclusive. `src/shared/frames.ts` turns frames into times and back.
+- Marking an end keeps the frame on screen: the stored `end` is the next frame.
+- `src/shared/segments.ts` holds the rules. The page uses them for every change, and the server checks what it receives with the same rules.
+- In the page, `playback.ts` is the only way to read or move the playhead, and `change` in `use-segments.ts` the only way to change the Segments. `segment-saver.ts` saves each change.
+
 ## Data folder
 
 | Path | Content |

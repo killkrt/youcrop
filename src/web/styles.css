@@ -43,3 +43,64 @@ progress {
   max-height: 70vh;
   background: black;
 }
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+/* Digits of the same width: a running time does not shake. */
+.time {
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline {
+  position: relative;
+  height: 2.5rem;
+  margin-top: 1rem;
+  background: color-mix(in srgb, currentColor 15%, transparent);
+  cursor: pointer;
+}
+
+.timeline > * {
+  position: absolute;
+  inset-block: 0;
+}
+
+.timeline-segment {
+  box-sizing: border-box;
+  /* Keeps touching Segments apart, and a very short one visible. */
+  min-width: 2px;
+  border-inline: 1px solid Canvas;
+  background: #2f7ed8;
+}
+
+.timeline-marked {
+  background: color-mix(in srgb, #e0a100 45%, transparent);
+}
+
+.timeline-mark {
+  width: 2px;
+  background: #e0a100;
+}
+
+.timeline-playhead {
+  width: 2px;
+  background: #d33;
+}
+
+.timeline-marked,
+.timeline-mark,
+.timeline-playhead {
+  pointer-events: none;
+}
+
+.segments li {
+  margin-block: 0.5rem;
+}
+
+.segments button {
+  margin-left: 1rem;
+}
