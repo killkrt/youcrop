@@ -1,12 +1,10 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { buildApp } from './app.ts';
-import { fakeProgram, tempDir } from './testing.ts';
+import { fakeProgram, tempDir, testApp } from './testing.ts';
 
 test('status reports the versions of yt-dlp and ffmpeg', async () => {
-  const app = buildApp({
-    webDir: await tempDir(),
+  const app = await testApp({
     ytDlpPath: await fakeProgram('[ "$1" = --version ] && echo 2026.12.12'),
     ffmpegPath: await fakeProgram(
       '[ "$1" = -version ] && echo "ffmpeg version 8.1.2 Copyright (c) 2000-2026 the FFmpeg developers" && echo "built with gcc"',
@@ -20,8 +18,7 @@ test('status reports the versions of yt-dlp and ffmpeg', async () => {
 });
 
 test('status reports a program that cannot be run as missing', async () => {
-  const app = buildApp({
-    webDir: await tempDir(),
+  const app = await testApp({
     ytDlpPath: '/nonexistent/yt-dlp',
     ffmpegPath: await fakeProgram('exit 1'),
   });
@@ -35,11 +32,22 @@ test('status reports a program that cannot be run as missing', async () => {
 test('the server serves the built interface', async () => {
   const webDir = await tempDir();
   await writeFile(join(webDir, 'index.html'), '<title>youcrop</title>');
-  const app = buildApp({ webDir, ytDlpPath: 'yt-dlp', ffmpegPath: 'ffmpeg' });
+  const app = await testApp({ webDir });
 
   const response = await app.inject('/');
 
   expect(response.statusCode).toBe(200);
   expect(response.headers['content-type']).toContain('text/html');
+  expect(response.body).toBe('<title>youcrop</title>');
+});
+
+test('the address of a Project page opens the interface', async () => {
+  const webDir = await tempDir();
+  await writeFile(join(webDir, 'index.html'), '<title>youcrop</title>');
+  const app = await testApp({ webDir });
+
+  const response = await app.inject('/projects/00000000-0000-4000-8000-000000000000');
+
+  expect(response.statusCode).toBe(200);
   expect(response.body).toBe('<title>youcrop</title>');
 });

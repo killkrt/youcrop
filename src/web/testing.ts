@@ -1,0 +1,37 @@
+import { vi } from 'vitest';
+import type { Project, SourceCopy } from '../shared/project.ts';
+
+type Answer = unknown | ((body: unknown) => unknown);
+
+/**
+ * Stands in for the server. Keys are like "GET /api/status"; an answer is the
+ * JSON to send, a Response, or a function from the request's body to those.
+ */
+export function fakeServer(answers: Record<string, Answer>): void {
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    const answer = answers[`${init.method ?? 'GET'} ${url}`];
+    if (answer === undefined) return failure(404, 'Not found');
+    const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
+    const result = await (typeof answer === 'function' ? answer(body) : answer);
+    return result instanceof Response ? result : Response.json(result);
+  });
+}
+
+/** An error as the server sends it. */
+export function failure(statusCode: number, message: string): Response {
+  return Response.json({ statusCode, message }, { status: statusCode });
+}
+
+export function projectWith(copy: SourceCopy): Project {
+  return {
+    id: 'p1',
+    title: 'Surfing at dawn',
+    createdAt: '2026-12-30T10:00:00.000Z',
+    source: { link: 'https://videos.example/watch/1', quality: 720, copy },
+  };
+}
+
+export const readyCopy: SourceCopy = {
+  status: 'ready',
+  media: { duration: 2, frameRate: 25, width: 320, height: 180, hasAudio: true },
+};

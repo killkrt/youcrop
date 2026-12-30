@@ -28,8 +28,6 @@ RUN set -eu; \
 FROM node:26-alpine
 # tini forwards stop signals and reaps the processes left by yt-dlp and ffmpeg.
 RUN apk add --no-cache ffmpeg tini
-# YouTube needs an external JavaScript runtime; yt-dlp uses Node only when told to.
-RUN echo '--js-runtimes node' > /etc/yt-dlp.conf
 RUN mkdir -p /data /opt/yt-dlp && chown node:node /data /opt/yt-dlp
 # The folder and the file belong to the app's user, so yt-dlp can replace itself.
 COPY --from=yt-dlp --chown=node:node /download/yt-dlp /opt/yt-dlp/yt-dlp

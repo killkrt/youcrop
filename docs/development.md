@@ -52,6 +52,7 @@ The server reads these environment variables. The image already sets the first t
 | `DATA_DIR` | Data folder, created if missing | `./data` | `/data` |
 | `YTDLP_PATH` | yt-dlp program | `yt-dlp` | |
 | `FFMPEG_PATH` | ffmpeg program | `ffmpeg` | |
+| `FFPROBE_PATH` | ffprobe program, part of ffmpeg | `ffprobe` | |
 
 ## Test
 
@@ -60,8 +61,9 @@ npm test              # server and interface tests
 npm run typecheck
 ```
 
-- Server tests (`src/server`) go through the HTTP interface. External programs are replaced by small fake executables: see `fakeProgram` in `src/server/testing.ts`.
-- Interface tests (`src/web`) act on the page as the user does, with a fake `fetch`.
+- Server tests (`src/server`) go through the HTTP interface: start with `testApp` in `src/server/testing.ts`. Sites are replaced by `fakeDownloader`, yt-dlp by small fake executables (`fakeProgram`).
+- Server tests need the real ffmpeg and ffprobe on the `PATH`: they generate a two-second video and measure it.
+- Interface tests (`src/web`) act on the page as the user does, with a fake server: see `fakeServer` in `src/web/testing.ts`.
 - No test reaches an external site.
 
 ## Code layout
@@ -72,8 +74,20 @@ npm run typecheck
 
 Packages used only by the page go in `devDependencies`: Vite bundles them, and the image installs only `dependencies`.
 
+## Data folder
+
+| Path | Content |
+| --- | --- |
+| `projects/<id>/project.json` | The Project's data |
+| `projects/<id>/source.mp4` | The Source copy, there only once its download has ended |
+| `.youcrop-tmp/` | Partial downloads and other temporary files, emptied when the server starts |
+
+Nothing is written outside this folder, not even temporary files. yt-dlp also unpacks itself there while it runs, so the folder must not be on a disk mounted with `noexec`. Run only one server on a data folder.
+
+A long task is a job (`src/server/jobs.ts`). Jobs live in memory and go on when the page closes; each one records its result in the Project's data file.
+
 ## yt-dlp in the image
 
-The image holds the standalone yt-dlp build for its architecture (arm64 or amd64). It lives in `/opt/yt-dlp`, owned by the app's user, so `yt-dlp -U` can update it in place. YouTube also needs a JavaScript runtime: `/etc/yt-dlp.conf` tells yt-dlp to use the image's Node.
+The image holds the standalone yt-dlp build for its architecture (arm64 or amd64). It lives in `/opt/yt-dlp`, owned by the app's user, so `yt-dlp -U` can update it in place. YouTube also needs a JavaScript runtime: the server tells yt-dlp to use the Node it runs on itself.
 
 To bundle another version, change `YTDLP_VERSION` in the `Dockerfile`.

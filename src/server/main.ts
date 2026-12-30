@@ -2,6 +2,7 @@ import { access, constants, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildApp } from './app.ts';
 import { readConfig } from './config.ts';
+import { ytDlpDownloader } from './yt-dlp.ts';
 
 const config = readConfig(process.env);
 
@@ -16,9 +17,17 @@ try {
 
 const app = buildApp({
   webDir: join(import.meta.dirname, '../../dist/web'),
+  dataDir: config.dataDir,
   ytDlpPath: config.ytDlpPath,
   ffmpegPath: config.ffmpegPath,
+  ffprobePath: config.ffprobePath,
+  downloader: ytDlpDownloader(config),
 });
+
+// Stop the running jobs too, or their programs would go on without the server.
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => void app.close().finally(() => process.exit()));
+}
 
 const url = await app.listen({ host: config.host, port: config.port });
 console.log(`youcrop is listening on ${url}, data folder ${config.dataDir}`);

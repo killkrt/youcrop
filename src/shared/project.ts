@@ -1,0 +1,59 @@
+/**
+ * A picture size as sites name it: 1080 means "1080p", also for a vertical
+ * video. Null means the video's only quality, whose size is not known.
+ */
+export type Quality = number | null;
+
+/** What a link leads to. Answer of `POST /api/links`. */
+export interface LinkedVideo {
+  /** The site's own address for the video: the same for every link that leads to it. */
+  link: string;
+  title: string;
+  /** Best first, never empty. */
+  qualities: Quality[];
+  /** The best up to 1080p. */
+  defaultQuality: Quality;
+}
+
+/** Answer of `GET /api/projects/:id`. */
+export interface Project {
+  id: string;
+  /** The title of the video. */
+  title: string;
+  /** ISO 8601. */
+  createdAt: string;
+  source: Source;
+}
+
+export interface Source {
+  link: string;
+  quality: Quality;
+  copy: SourceCopy;
+}
+
+/** The server's copy of the Source. Only a ready one can be played. */
+export type SourceCopy =
+  | {
+      status: 'downloading';
+      /** From 0 to 1, or null while it is not known. */
+      progress: number | null;
+    }
+  | { status: 'ready'; media: Media }
+  | { status: 'failed'; message: string };
+
+/** Facts measured on a media file. */
+export interface Media {
+  /** Seconds. */
+  duration: number;
+  /** Frames per second: a frame lasts `1 / frameRate`. */
+  frameRate: number;
+  width: number;
+  height: number;
+  hasAudio: boolean;
+}
+
+/** Body of `POST /api/projects`. */
+export interface NewProject {
+  link: string;
+  quality: Quality;
+}
