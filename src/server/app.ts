@@ -7,12 +7,13 @@ import { ExportJobs } from './export-jobs.ts';
 import { exportRoutes } from './exports.ts';
 import { Jobs } from './jobs.ts';
 import { LinkLookup, linkRoutes } from './links.ts';
-import { readFfmpegVersion, readYtDlpVersion } from './programs.ts';
+import { readFfmpegVersion } from './programs.ts';
 import { ProjectStore } from './project-store.ts';
 import { projectRoutes } from './projects.ts';
 import { segmentRoutes } from './segments.ts';
 import { SourceDownloads } from './source-downloads.ts';
 import { WorkDirs } from './work-dirs.ts';
+import { readYtDlpVersion } from './yt-dlp-program.ts';
 
 export interface AppOptions {
   /** Folder of the built interface. */
@@ -62,7 +63,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
 
   app.get('/api/status', async (): Promise<ServerStatus> => {
     const [ytDlpVersion, ffmpegVersion, cookiesStatus] = await Promise.all([
-      workDirs.use((tempDir) => readYtDlpVersion(options.ytDlpPath, { tempDir })),
+      workDirs.use((workDir) => readYtDlpVersion(options.ytDlpPath, { workDir })),
       readFfmpegVersion(options.ffmpegPath),
       cookies.status(),
     ]);

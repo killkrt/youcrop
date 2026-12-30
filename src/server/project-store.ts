@@ -4,6 +4,7 @@ import { extname, join, parse } from 'node:path';
 import type { ExportType, GifSize } from '../shared/exports.ts';
 import type { Media, Quality } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
+import { sum } from '../shared/sum.ts';
 import { HttpError } from './http-error.ts';
 import type { StoredEnd } from './stored-job.ts';
 import type { WorkDirs } from './work-dirs.ts';
@@ -108,7 +109,7 @@ export class ProjectStore {
         () => 0,
       ),
     );
-    const diskSpace = (await Promise.all(sizes)).reduce((total, size) => total + size, 0);
+    const diskSpace = sum(await Promise.all(sizes));
     return { diskSpace, hasThumbnail: names.includes(THUMBNAIL_FILE) };
   }
 

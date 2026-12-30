@@ -7,6 +7,13 @@ import { runProgram } from './run-program.ts';
 
 const run = promisify(execFile);
 
+/**
+ * The names, for yt-dlp and for ffprobe, of the codecs that Chrome, Safari and
+ * Firefox all play inside an MP4: H.264 and VP9. Not AV1: Safari needs a recent
+ * chip for it.
+ */
+export const PLAYABLE_CODEC = /^(avc|h264|vp0?9)/;
+
 interface ProbeOutput {
   format?: { duration?: string };
   streams?: {

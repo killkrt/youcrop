@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
-import { onTestFinished } from 'vitest';
+import { expect, onTestFinished, vi } from 'vitest';
+import type { Project } from '../shared/project.ts';
 import { type AppOptions, buildApp } from './app.ts';
 import type { Downloader } from './downloader.ts';
 
@@ -40,6 +41,33 @@ export async function testApp(options: Partial<AppOptions> = {}): Promise<Fastif
   });
   onTestFinished(() => app.close());
   return app;
+}
+
+/** Creates a Project from a link, in a quality that `fakeDownloader` has. */
+export async function createProject(
+  app: FastifyInstance,
+  link = 'https://videos.example/watch/1',
+): Promise<Project> {
+  const payload = { link, quality: 720 };
+  const response = await app.inject({ method: 'POST', url: '/api/projects', payload });
+  expect(response.statusCode).toBe(201);
+  return response.json();
+}
+
+/**
+ * Creates a Project and waits until its Source copy is there. Returns its id.
+ * With `fakeDownloader` the Source has 2 seconds, 50 frames and sound.
+ */
+export async function createReadyProject(app: FastifyInstance, link?: string): Promise<string> {
+  const { id } = await createProject(app, link);
+  await vi.waitFor(
+    async () => {
+      const { source } = (await app.inject(`/api/projects/${id}`)).json<Project>();
+      expect(source.copy.status).toBe('ready');
+    },
+    { timeout: 4000 },
+  );
+  return id;
 }
 
 const samples = new Map<string, Buffer>();

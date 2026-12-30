@@ -5,7 +5,7 @@ import type { Playback } from './playback.ts';
 /**
  * How long before the end of a Segment to leave it: about two repaints. Later,
  * the first frame outside would stay on screen for as long as the skip takes,
- * and the cut would look wrong. This way the last frame inside does.
+ * and the join would look wrong. This way the last frame inside does.
  */
 const EARLY_SECONDS = 0.03;
 

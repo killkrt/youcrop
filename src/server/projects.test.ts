@@ -4,15 +4,16 @@ import type { FastifyInstance } from 'fastify';
 import { expect, test, vi } from 'vitest';
 import type { Project } from '../shared/project.ts';
 import { DownloadError, type DownloadRequest } from './downloader.ts';
-import { fakeDownloader, sampleVideo, tempDir, testApp } from './testing.ts';
+import {
+  createProject,
+  createReadyProject,
+  fakeDownloader,
+  sampleVideo,
+  tempDir,
+  testApp,
+} from './testing.ts';
 
 const newProject = { link: 'https://videos.example/watch/1', quality: 720 };
-
-async function createProject(app: FastifyInstance): Promise<Project> {
-  const response = await app.inject({ method: 'POST', url: '/api/projects', payload: newProject });
-  expect(response.statusCode).toBe(201);
-  return response.json();
-}
 
 async function readProject(app: FastifyInstance, id: string): Promise<Project> {
   const response = await app.inject(`/api/projects/${id}`);
@@ -84,8 +85,7 @@ test('a Project is one folder with its data file, the Source copy and a thumbnai
   const dataDir = await tempDir();
   const app = await testApp({ dataDir });
 
-  const { id } = await createProject(app);
-  await copyBecomes(app, id, { status: 'ready' });
+  const id = await createReadyProject(app);
 
   const folder = join(dataDir, 'projects', id);
   expect((await readdir(folder)).sort()).toEqual([
@@ -99,8 +99,7 @@ test('a Project is one folder with its data file, the Source copy and a thumbnai
 
 test('the Source copy is served whole or in the parts a player asks for', async () => {
   const app = await testApp();
-  const { id } = await createProject(app);
-  await copyBecomes(app, id, { status: 'ready' });
+  const id = await createReadyProject(app);
   const video = await sampleVideo();
 
   const whole = await app.inject(`/api/projects/${id}/source`);

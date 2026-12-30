@@ -34,7 +34,7 @@ test.each([
   const status = await statusOfServer({
     DATA_DIR: await tempDir(),
     YTDLP_PATH: await fakeProgram(
-      `case "$1" in --version) echo 2026.12.12; exit;; esac\n${update}\nexit 0`,
+      `case " $* " in *" --version "*) echo 2026.12.12; exit;; esac\n${update}\nexit 0`,
     ),
     YTDLP_UPDATE: 'nightly',
   });

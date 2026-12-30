@@ -65,7 +65,7 @@ npm test              # server and interface tests
 npm run typecheck
 ```
 
-- Server tests (`src/server`) go through the HTTP interface: start with `testApp` in `src/server/testing.ts`. Sites are replaced by `fakeDownloader`, yt-dlp by small fake executables (`fakeProgram`).
+- Server tests (`src/server`) go through the HTTP interface: start with `testApp` in `src/server/testing.ts`, and with `createReadyProject` when the test needs a Project to work on. The one exception is the update of yt-dlp, which runs before the app exists: `yt-dlp-update.test.ts` calls `updateYtDlp`. Sites are replaced by `fakeDownloader`, yt-dlp by small fake executables (`fakeProgram`).
 - Server tests need the real ffmpeg and ffprobe on the `PATH`: they generate a two-second video and measure it.
 - Interface tests (`src/web`) act on the page as the user does, with a fake server: see `fakeServer` in `src/web/testing.ts`.
 - No test reaches an external site.
@@ -101,7 +101,7 @@ The table `shortcuts` in `ProjectEditor.tsx` holds every shortcut of the page: a
 ## Exports
 
 - An Export keeps its own copy of the Segments, sent by the page when the user asks for it. Later changes do not touch it, and a retry uses the same ones.
-- `src/server/export-jobs.ts` runs the jobs and `src/server/cut.ts` calls ffmpeg. A new type of Export needs an `OutputFormat` in `src/server/formats.ts`, its name in `ExportType` and in the schema of `src/server/exports.ts`, and its place in the page (`src/web/NewExportForm.tsx`).
+- `src/server/export-jobs.ts` runs the jobs and `src/server/cut.ts` calls ffmpeg. A new type of Export needs an `ExportFormat` in `src/server/formats.ts`, its name in `ExportType` and in the schema of `src/server/exports.ts`, and its place in the page (`src/web/NewExportForm.tsx`).
 - A video has one picture for each frame of the Segments: the one the player shows in the middle of that frame. A Source with a variable frame rate therefore gives an Export with a steady one, the Source's average.
 - ffmpeg runs several times: Segments close to each other are cut together into a piece, pictures and sound apart, and a last run joins the pieces. Long gaps are jumped over, not decoded.
 - Sound is always stereo at 48 kHz. The comments in `cut.ts` name the ffmpeg 9.1 bugs it works around: try the tests again after an ffmpeg upgrade.
@@ -136,7 +136,7 @@ An MP3 encoder adds some silence before and after the sound. The file says how m
 
 ## Jobs
 
-A download and an Export are jobs (`src/server/jobs.ts`). A `Jobs` is a queue that runs one job at a time, in order of arrival. `app.ts` makes two, so one download and one Export can run together. Looking up a link is not a job and never waits.
+A download and an Export are jobs (`src/server/jobs.ts`). A `Jobs` is a queue that runs one job at a time, in order of arrival. `app.ts` makes two, so one download and one Export can run together. Looking up a link is not a job and never waits. `src/server/stored-job.ts` holds the rules that both share: what is recorded, and when a job can be retried or cancelled.
 
 - Jobs live in memory and go on when the page closes. Each one records its result in the Project's data file.
 - The data file never says that a job is waiting or running. After a restart, clean or not, an Export or a download with no result is therefore shown as failed, and can be retried. Nothing restarts on its own.

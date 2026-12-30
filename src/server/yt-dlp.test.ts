@@ -2,7 +2,7 @@ import { access, chmod, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import type { Project } from '../shared/project.ts';
-import { fakeProgram, sampleVideo, tempDir, testApp } from './testing.ts';
+import { createProject, fakeProgram, sampleVideo, tempDir, testApp } from './testing.ts';
 import { ytDlpDownloader } from './yt-dlp.ts';
 
 const link = 'https://videos.example/watch/1';
@@ -168,11 +168,6 @@ const twoFormats = {
 /** Shell lines that find the folder yt-dlp was told to write to. */
 const findFolder = `
   while [ $# -gt 0 ]; do [ "$1" = -P ] && dir="$2"; last="$1"; shift; done`;
-
-async function createProject(app: Awaited<ReturnType<typeof testApp>>): Promise<Project> {
-  const payload = { link, quality: 720 };
-  return (await app.inject({ method: 'POST', url: '/api/projects', payload })).json();
-}
 
 async function copyOf(app: Awaited<ReturnType<typeof testApp>>, { id }: Project) {
   return (await app.inject(`/api/projects/${id}`)).json<Project>().source.copy;

@@ -3,27 +3,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { expect, test, vi } from 'vitest';
 import type { Project } from '../shared/project.ts';
-import { fakeDownloader, tempDir, testApp } from './testing.ts';
-
-const newProject = { link: 'https://videos.example/watch/1', quality: 720 };
-
-async function createProject(app: FastifyInstance): Promise<string> {
-  const response = await app.inject({ method: 'POST', url: '/api/projects', payload: newProject });
-  expect(response.statusCode).toBe(201);
-  return response.json<Project>().id;
-}
-
-async function createReadyProject(app: FastifyInstance): Promise<string> {
-  const id = await createProject(app);
-  await vi.waitFor(
-    async () => {
-      const { source } = (await app.inject(`/api/projects/${id}`)).json<Project>();
-      expect(source.copy.status).toBe('ready');
-    },
-    { timeout: 4000 },
-  );
-  return id;
-}
+import { createProject, createReadyProject, fakeDownloader, tempDir, testApp } from './testing.ts';
 
 const deleteProject = (app: FastifyInstance, id: string) =>
   app.inject({ method: 'DELETE', url: `/api/projects/${id}` });
@@ -62,7 +42,7 @@ test('deleting a Project first stops its download and waits for its end', async 
     },
   });
   const app = await testApp({ dataDir, downloader });
-  const id = await createProject(app);
+  const { id } = await createProject(app);
   await started.promise;
 
   const response = await deleteProject(app, id);
@@ -85,8 +65,8 @@ test('deleting a Project leaves the downloads of the others alone', async () => 
     },
   });
   const app = await testApp({ downloader });
-  const running = await createProject(app);
-  const waiting = await createProject(app);
+  const { id: running } = await createProject(app);
+  const { id: waiting } = await createProject(app);
   await createProject(app);
   await vi.waitFor(() => expect(signals).toHaveLength(1));
 

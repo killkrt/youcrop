@@ -1,13 +1,10 @@
 import type { SourceCopy } from '../shared/project.ts';
 import { DownloadError, type Downloader } from './downloader.ts';
 import type { Jobs, JobState } from './jobs.ts';
-import { makeThumbnail, probeMp4 } from './media.ts';
+import { makeThumbnail, PLAYABLE_CODEC, probeMp4 } from './media.ts';
 import type { ProjectStore, StoredProject, StoredSource } from './project-store.ts';
 import { cancelJob, retryJob, runRecorded, type StoredJob } from './stored-job.ts';
 import type { WorkDirs } from './work-dirs.ts';
-
-/** The ones that Chrome, Safari and Firefox all play inside an MP4. */
-const PLAYABLE_CODECS = ['h264', 'vp9'];
 
 export interface SourceDownloadsOptions {
   downloader: Downloader;
@@ -36,7 +33,7 @@ export class SourceDownloads {
           const { link, quality } = source;
           const file = await downloader.download({ link, quality, workDir, signal, onProgress });
           const { media, videoCodec } = await probeMp4(ffprobePath, file);
-          if (!PLAYABLE_CODECS.includes(videoCodec)) {
+          if (!PLAYABLE_CODEC.test(videoCodec)) {
             throw new DownloadError(
               `Browsers cannot play this video (its format is ${videoCodec})`,
             );

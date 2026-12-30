@@ -4,6 +4,7 @@ import { timeOf } from '../shared/frames.ts';
 import { gifWidth, guessGifBytes, LONG_GIF_SECONDS } from '../shared/gif.ts';
 import type { Media } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
+import { sum } from '../shared/sum.ts';
 import { ActionButton } from './ActionButton.tsx';
 import { formatSize } from './size-format.ts';
 import { formatTime } from './time-format.ts';
@@ -27,7 +28,7 @@ export function NewExportForm({ media, segments, onExport }: NewExportFormProps)
   const [type, setType] = useState<ExportType>('video');
   const [gifSize, setGifSize] = useState<GifSize>('medium');
 
-  const frames = segments.reduce((total, { start, end }) => total + end - start, 0);
+  const frames = sum(segments.map(({ start, end }) => end - start));
   const seconds = timeOf(media, frames);
   const noSound = type === 'audio' && !media.hasAudio;
 
