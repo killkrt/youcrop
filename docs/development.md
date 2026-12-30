@@ -96,6 +96,7 @@ Packages used only by the page go in `devDependencies`: Vite bundles them, and t
 
 - The page is always dark. Its colours are variables at the top of `src/web/styles.css`: use those, not new values.
 - Icons are in `src/web/Icon.tsx`, drawn by hand on a square of 24, so no icon package is needed. They are hidden from screen readers: a button with only an icon needs an `aria-label` and a `title`.
+- The icon of the browser tab is `src/web/public/favicon.svg`. `favicon.png` (48 pixels) is for browsers that do not read SVG, and `apple-touch-icon.png` (180 pixels, square corners) for the Home Screen of iPhone and iPad. They are drawn from the SVG: change all three together.
 - The bar under the video is the browser's own, so it looks different in Chrome and Safari.
 
 ## Keyboard shortcuts

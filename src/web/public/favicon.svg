@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- The scissors of Icon.tsx, with thicker lines to stay clear at 16 pixels. -->
+  <rect width="32" height="32" rx="7" fill="#2f7df6"/>
+  <g transform="translate(4 4)" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="6" cy="6" r="3"/>
+    <circle cx="6" cy="18" r="3"/>
+    <path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>
+  </g>
+</svg>
