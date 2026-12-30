@@ -92,7 +92,11 @@ Packages used only by the page go in `devDependencies`: Vite bundles them, and t
 
 ## Keyboard shortcuts
 
-The table `shortcuts` in `ProjectEditor.tsx` holds every shortcut of the page: add a line there, and it works and is listed. `shortcuts.tsx` runs them. They are silent while a field has the focus, and Space on a focused button only presses the button.
+The table `shortcuts` in `ProjectEditor.tsx` holds every shortcut of the page: add a line there, and it works and is listed. `shortcuts.tsx` runs them.
+
+- They are silent while a field has the focus. Enter in a time field leaves the field, unless the time is refused.
+- Space on a focused button only presses the button.
+- A focused menu keeps the keys that choose from it: Space, the arrows and the letters its options begin with. After such a letter it keeps every letter for one second, so a name can be typed whole.
 
 ## Exports
 

@@ -157,6 +157,8 @@ test.each([
   expect(screen.getByRole('alert')).toHaveTextContent(reason);
   expect(field(name)).toBeInvalid();
   expect(field(name)).toHaveValue(text);
+  // Still there, to be corrected.
+  expect(field(name)).toHaveFocus();
   expect(saves).toEqual([]);
 
   // Escape gives up: the real time is back.
@@ -177,12 +179,23 @@ test('a refused time does not pass on to another Segment', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+test('Enter leaves the field, also when nothing was typed: the shortcuts work at once', async () => {
+  const saves = await openProject([{ start: 10, end: 20 }]);
+
+  await userEvent.click(field('End of Segment 1'));
+  await userEvent.keyboard('{Enter} ');
+  expect(player().paused).toBe(false);
+
+  await type('End of Segment 1', '1');
+  await userEvent.keyboard('{Enter} ');
+  expect(player().paused).toBe(true);
+  await waitFor(() => expect(saves).toEqual([[{ start: 10, end: 25 }]]));
+});
+
 test('a typed time is one step to undo and redo', async () => {
   const saves = await openProject([{ start: 10, end: 20 }]);
   await type('Start of Segment 1', '0.2');
   await userEvent.keyboard('{Enter}');
-  await userEvent.tab();
-  await userEvent.click(document.body);
 
   await userEvent.keyboard('{Control>}z{/Control}');
   expect(times()).toEqual(['0:00.400', '0:00.800']);
