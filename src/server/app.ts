@@ -1,17 +1,38 @@
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { ServerStatus } from '../shared/status.ts';
+import type { Downloader } from './downloader.ts';
+import { Jobs } from './jobs.ts';
+import { LinkLookup, linkRoutes } from './links.ts';
 import { readFfmpegVersion, readYtDlpVersion } from './programs.ts';
+import { ProjectStore } from './project-store.ts';
+import { projectRoutes } from './projects.ts';
+import { SourceDownloads } from './source-downloads.ts';
+import { WorkDirs } from './work-dirs.ts';
 
 export interface AppOptions {
   /** Folder of the built interface. */
   webDir: string;
+  /** Folder that holds everything the app writes. */
+  dataDir: string;
   ytDlpPath: string;
   ffmpegPath: string;
+  ffprobePath: string;
+  downloader: Downloader;
 }
 
 export function buildApp(options: AppOptions): FastifyInstance {
-  const app = Fastify();
+  // A page that is playing keeps its connection open: do not wait for it when closing.
+  const app = Fastify({ forceCloseConnections: true });
+  const { downloader, ffprobePath } = options;
+  const workDirs = new WorkDirs(options.dataDir);
+  const projects = new ProjectStore(options.dataDir);
+  const jobs = new Jobs();
+  const links = new LinkLookup(downloader, workDirs);
+  const downloads = new SourceDownloads({ downloader, ffprobePath, jobs, projects, workDirs });
+
+  app.addHook('onReady', () => workDirs.clear());
+  app.addHook('onClose', () => jobs.stopAll());
 
   app.get('/api/status', async (): Promise<ServerStatus> => {
     const [ytDlpVersion, ffmpegVersion] = await Promise.all([
@@ -21,7 +42,12 @@ export function buildApp(options: AppOptions): FastifyInstance {
     return { ytDlpVersion, ffmpegVersion };
   });
 
+  linkRoutes(app, links);
+  projectRoutes(app, { downloads, links, projects });
+
   app.register(fastifyStatic, { root: options.webDir });
+  // The interface has its own pages: opening one by its address starts at the same file.
+  app.get('/projects/:id', (_request, reply) => reply.sendFile('index.html'));
 
   return app;
 }

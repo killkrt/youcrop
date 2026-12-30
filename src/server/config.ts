@@ -6,6 +6,7 @@ export interface Config {
   dataDir: string;
   ytDlpPath: string;
   ffmpegPath: string;
+  ffprobePath: string;
 }
 
 /** The only place that reads environment variables. Documented in docs/development.md. */
@@ -16,6 +17,7 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
     dataDir: resolve(env.DATA_DIR || 'data'),
     ytDlpPath: env.YTDLP_PATH || 'yt-dlp',
     ffmpegPath: env.FFMPEG_PATH || 'ffmpeg',
+    ffprobePath: env.FFPROBE_PATH || 'ffprobe',
   };
 }
 
