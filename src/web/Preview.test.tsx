@@ -22,7 +22,20 @@ async function openProject(segments: Segment[]) {
 }
 
 const click = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+const press = (keys: string) => userEvent.keyboard(keys);
 const player = () => screen.getByLabelText<HTMLVideoElement>('Source player');
+/** Drags the pointer on the timeline, from a frame to another. */
+function drag(from: number, to: number) {
+  const timeline = screen.getByRole('group', { name: 'Timeline' });
+  vi.spyOn(timeline, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 500, 40));
+  const at = (frame: number, buttons = 1) => {
+    return { clientX: frame * 10, buttons, button: 0, isPrimary: true, pointerId: 1 };
+  };
+  fireEvent.pointerDown(timeline, at(from));
+  fireEvent.pointerMove(timeline, at(to));
+  fireEvent.pointerUp(timeline, at(to, 0));
+  fireEvent.click(timeline, at(to, 0));
+}
 /** The frame on screen, and whether it moves. */
 const shown = () =>
   `${player().paused ? 'paused' : 'playing'} at ${Math.floor(player().currentTime / 0.04 + 0.001)}`;
@@ -35,9 +48,10 @@ test('a Preview plays the Segments one after the other, and stops on the last fr
 
   await click('Preview');
   expect(shown()).toBe('playing at 10');
-  playTo(0.59);
+  playTo(0.565);
   expect(shown()).toBe('playing at 14');
-  playTo(0.61);
+  // Too close to the end: the frame after it must not be seen.
+  playTo(0.59);
   expect(shown()).toBe('playing at 30');
   playTo(1.61);
   expect(shown()).toBe('paused at 39');
@@ -80,18 +94,18 @@ test('Segments that touch play as one, without a seek', async () => {
 
 test('a player seen too late does not make the Preview miss a Segment', async () => {
   await openProject([
-    { start: 10, end: 11 },
-    { start: 12, end: 13 },
-    { start: 30, end: 31 },
+    { start: 10, end: 13 },
+    { start: 14, end: 17 },
+    { start: 30, end: 33 },
   ]);
   await click('Preview');
 
   playTo(1);
-  expect(shown()).toBe('playing at 12');
+  expect(shown()).toBe('playing at 14');
   playTo(1);
   expect(shown()).toBe('playing at 30');
-  playTo(1.3);
-  expect(shown()).toBe('paused at 30');
+  playTo(1.5);
+  expect(shown()).toBe('paused at 32');
 });
 
 test('a Segment at the end of the Source ends with it', async () => {
@@ -148,7 +162,6 @@ test('a Preview follows the changes made to the Segments', async () => {
   playTo(0.61);
   expect(shown()).toBe('playing at 30');
   await click('Delete Segment 2');
-  playTo(1.3);
   expect(shown()).toBe('paused at 14');
 });
 
@@ -160,4 +173,108 @@ test('deleting the last Segment left ends the Preview', async () => {
 
   expect(player().paused).toBe(true);
   expect(screen.getByRole('status')).toBeEmptyDOMElement();
+});
+
+test('undo, redo and Carve change what a Preview plays', async () => {
+  await openProject([
+    { start: 10, end: 15 },
+    { start: 20, end: 25 },
+    { start: 30, end: 40 },
+  ]);
+  await click('Delete Segment 2');
+  await click('Preview');
+
+  await press('{Control>}z{/Control}');
+  playTo(0.61);
+  expect(shown()).toBe('playing at 20');
+  await press('{Control>}y{/Control}');
+  expect(shown()).toBe('playing at 30');
+
+  await press('i');
+  playTo(1.285);
+  await press('o');
+  await click('Carve');
+  expect(shown()).toBe('playing at 33');
+});
+
+test('a time typed during a Preview is where it stops', async () => {
+  await openProject([{ start: 10, end: 40 }]);
+  await click('Preview');
+
+  const end = screen.getByLabelText('End of Segment 1');
+  await userEvent.clear(end);
+  await userEvent.type(end, '0:00.600{Enter}');
+  playTo(0.61);
+
+  expect(shown()).toBe('paused at 14');
+});
+
+test('Space pauses a Preview and goes on with it, stepping only pauses it', async () => {
+  await openProject([
+    { start: 10, end: 15 },
+    { start: 30, end: 40 },
+  ]);
+  await click('Preview');
+
+  await press(' ');
+  expect(shown()).toBe('paused at 10');
+  await press(' ');
+  expect(shown()).toBe('playing at 10');
+  playTo(0.565);
+  await press('{ArrowRight}');
+  expect(shown()).toBe('paused at 15');
+  expect(screen.getByRole('status')).not.toBeEmptyDOMElement();
+  await press(' ');
+  expect(shown()).toBe('playing at 30');
+});
+
+test('an edge dragged during a Preview pauses it, and it goes on with the new Segment', async () => {
+  await openProject([
+    { start: 10, end: 15 },
+    { start: 30, end: 40 },
+  ]);
+  await click('Preview');
+
+  drag(15, 25);
+  expect(shown()).toBe('paused at 24');
+  expect(screen.getByRole('status')).not.toBeEmptyDOMElement();
+  movePlayhead(0.7);
+  await press(' ');
+  playTo(0.9);
+  expect(shown()).toBe('playing at 22');
+});
+
+test('what a player still draws outside the Segments during a skip is not seen nor heard', async () => {
+  await openProject([
+    { start: 10, end: 15 },
+    { start: 30, end: 40 },
+  ]);
+  const covered = () => [player().muted, player().style.filter !== ''];
+  /** Lets the player draw a frame. */
+  let draw = (_frame: number) => {};
+  Object.assign(player(), {
+    requestVideoFrameCallback(callback: VideoFrameRequestCallback) {
+      draw = (frame) => callback(0, { mediaTime: frame * 0.04 } as VideoFrameCallbackMetadata);
+      return 1;
+    },
+    cancelVideoFrameCallback: () => {},
+  });
+  const seeking = vi.spyOn(player(), 'seeking', 'get').mockReturnValue(false);
+  await click('Preview');
+  playTo(0.61);
+  expect(player().currentTime).toBeCloseTo(1.22);
+
+  seeking.mockReturnValue(true);
+  draw(14);
+  expect(covered()).toEqual([false, false]);
+  draw(15);
+  expect(covered()).toEqual([true, true]);
+  seeking.mockReturnValue(false);
+  fireEvent.seeked(player());
+  expect(covered()).toEqual([false, false]);
+
+  seeking.mockReturnValue(true);
+  draw(20);
+  await click('Stop Preview');
+  expect(covered()).toEqual([false, false]);
 });

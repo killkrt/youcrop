@@ -63,6 +63,10 @@ progress {
   font-weight: 600;
 }
 
+.controls + .controls {
+  margin-top: 0.5rem;
+}
+
 /* Digits of the same width: a running time does not shake. */
 .time {
   font-variant-numeric: tabular-nums;
@@ -74,6 +78,10 @@ progress {
   margin-top: 1rem;
   background: color-mix(in srgb, currentColor 15%, transparent);
   cursor: pointer;
+  /* A drag is for the edges: it neither selects text nor scrolls the page. */
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
 }
 
 .timeline > * {
@@ -87,6 +95,16 @@ progress {
   min-width: 2px;
   border-inline: 1px solid Canvas;
   background: #2f7ed8;
+}
+
+.timeline-edge {
+  position: absolute;
+  inset-block: 0;
+  cursor: ew-resize;
+}
+
+.timeline-dragging {
+  cursor: ew-resize;
 }
 
 .timeline-marked {
@@ -113,8 +131,53 @@ progress {
   margin-block: 0.5rem;
 }
 
-.segments button {
-  margin-left: 1rem;
+.segment-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.segment-row button {
+  margin-left: 0.5rem;
+}
+
+/* After everything else: it must not move a button about to be clicked. */
+.segment-row [role='alert'] {
+  order: 1;
+}
+
+.segments input {
+  box-sizing: border-box;
+  width: 8rem;
+  font: inherit;
+  padding: 0.3rem 0.5rem;
+}
+
+.segments input[aria-invalid='true'] {
+  outline: 2px solid #d33;
+}
+
+.shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+}
+
+.shortcuts dt,
+.shortcuts dd {
+  display: inline;
+  margin: 0;
+}
+
+.shortcuts dt::after {
+  content: ': ';
+}
+
+kbd {
+  padding: 0.1rem 0.4rem;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: 0.25rem;
+  font: inherit;
 }
 
 .projects {

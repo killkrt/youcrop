@@ -84,6 +84,15 @@ Packages used only by the page go in `devDependencies`: Vite bundles them, and t
 - Marking an end keeps the frame on screen: the stored `end` is the next frame.
 - `src/shared/segments.ts` holds the rules. The page uses them for every change, and the server checks what it receives with the same rules.
 - In the page, `playback.ts` is the only way to read or move the playhead, and `change` in `use-segments.ts` the only way to change the Segments. `segment-saver.ts` saves each change.
+- A seek waits for the one before to end, and only the latest one waiting is done. Without this, Chrome shows no picture while an edge of a large Source is dragged.
+- `use-edge-drag.ts` drags the edges of the Segments. It calls `change` once, when the pointer is released. A drag that ends in any other way, or whose Segments change in the meantime (an undo), leaves no trace.
+- Every `change` can be undone. The history is in `use-segments.ts`, lives as long as the Project page is open, and follows the rules in `segments.ts`. Undoing and redoing save like any other change.
+- A Carve removes the marked range from every Segment it reaches, so one range can shorten two Segments and remove those between them.
+- `preview.ts` plays the Preview by seeking over what is outside the Segments. It acts only while the player plays, and leaves a Segment about two repaints early, so that the first frame outside is not seen. A player that goes on drawing frames outside while a seek waits for the Source (WebKit does) is made black and silent until it gets there. It follows every change of the Segments at once.
+
+## Keyboard shortcuts
+
+The table `shortcuts` in `ProjectEditor.tsx` holds every shortcut of the page: add a line there, and it works and is listed. `shortcuts.tsx` runs them. They are silent while a field has the focus, and Space on a focused button only presses the button.
 
 ## Data folder
 

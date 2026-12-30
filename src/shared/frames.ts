@@ -40,3 +40,12 @@ export function frameAt(grid: FrameGrid, seconds: number): number {
   const frame = Math.floor(seconds * grid.frameRate + TOLERANCE);
   return Math.min(Math.max(frame, 0), frameCount(grid) - 1);
 }
+
+/**
+ * The frame that starts nearest to a time in seconds: what a time written by
+ * hand means. It can be any number, also outside the Source; `frameCount` is
+ * the end of the last frame.
+ */
+export function nearestFrameStart({ frameRate }: FrameGrid, seconds: number): number {
+  return Math.round(seconds * frameRate);
+}

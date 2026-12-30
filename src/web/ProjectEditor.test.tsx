@@ -38,7 +38,12 @@ async function mark(startSeconds: number, endSeconds: number) {
 const listed = () =>
   within(screen.getByRole('list', { name: 'Segments' }))
     .queryAllByRole('listitem')
-    .map((item) => item.querySelector('span')?.textContent);
+    .map((item) =>
+      within(item)
+        .getAllByRole<HTMLInputElement>('textbox')
+        .map(({ value }) => value)
+        .join(' – '),
+    );
 
 test('a new Project has no Segments, and there is nothing to create one from', async () => {
   await openProject();
@@ -118,6 +123,144 @@ test('a deleted Segment is gone, on the server too', async () => {
 
   expect(listed()).toEqual(['0:00.400 – 0:00.840']);
   await waitFor(() => expect(server.segments).toEqual([{ start: 10, end: 21 }]));
+});
+
+test('a Carve removes the marked range from a Segment, and leaves nothing else', async () => {
+  const { server } = await openProject([{ start: 0, end: 50 }]);
+  expect(screen.getByRole('button', { name: 'Carve' })).toBeDisabled();
+
+  await mark(0.4, 0.8);
+  await click('Carve');
+
+  expect(listed()).toEqual(['0:00.000 – 0:00.400', '0:00.840 – 0:02.000']);
+  await waitFor(() =>
+    expect(server.segments).toEqual([
+      { start: 0, end: 10 },
+      { start: 21, end: 50 },
+    ]),
+  );
+  // On the timeline: the two Segments and the playhead.
+  expect(screen.getByRole('group', { name: 'Timeline' }).children).toHaveLength(3);
+  expect(screen.getByText('Start not marked')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Carve' })).toBeDisabled();
+});
+
+test('there is no Carve where the marked range has no Segment', async () => {
+  await openProject([{ start: 0, end: 10 }]);
+
+  await mark(0.4, 0.8);
+  expect(screen.getByRole('button', { name: 'Carve' })).toBeDisabled();
+
+  movePlayhead(0.36);
+  await click('Mark start');
+  expect(screen.getByRole('button', { name: 'Carve' })).toBeEnabled();
+});
+
+const undoButton = () => screen.getByRole('button', { name: 'Undo' });
+const redoButton = () => screen.getByRole('button', { name: 'Redo' });
+
+test('creating, carving and deleting are undone and redone, and saved each time', async () => {
+  const { server } = await openProject();
+  expect(undoButton()).toBeDisabled();
+  expect(redoButton()).toBeDisabled();
+
+  await mark(0, 2);
+  await click('Create Segment');
+  const created = [{ start: 0, end: 50 }];
+  await mark(0.4, 0.8);
+  await click('Carve');
+  const carved = [
+    { start: 0, end: 10 },
+    { start: 21, end: 50 },
+  ];
+  await click('Delete Segment 1');
+  const deleted = [{ start: 21, end: 50 }];
+  await waitFor(() => expect(server.segments).toEqual(deleted));
+  expect(redoButton()).toBeDisabled();
+
+  await click('Undo');
+  expect(listed()).toEqual(['0:00.000 – 0:00.400', '0:00.840 – 0:02.000']);
+  await waitFor(() => expect(server.segments).toEqual(carved));
+  await click('Undo');
+  await waitFor(() => expect(server.segments).toEqual(created));
+  await click('Undo');
+  await waitFor(() => expect(server.segments).toEqual([]));
+  expect(undoButton()).toBeDisabled();
+
+  await click('Redo');
+  await waitFor(() => expect(server.segments).toEqual(created));
+  await click('Redo');
+  await waitFor(() => expect(server.segments).toEqual(carved));
+  await click('Redo');
+  await waitFor(() => expect(server.segments).toEqual(deleted));
+  expect(redoButton()).toBeDisabled();
+});
+
+test('the history is empty when the page is opened again', async () => {
+  const { page } = await openProject([{ start: 0, end: 5 }]);
+  await click('Delete Segment 1');
+  expect(undoButton()).toBeEnabled();
+
+  page.unmount();
+  await openProject();
+
+  expect(undoButton()).toBeDisabled();
+  expect(redoButton()).toBeDisabled();
+});
+
+test.each([
+  ['Ctrl+Z and Ctrl+Shift+Z', '{Control>}z{/Control}', '{Control>}{Shift>}Z{/Shift}{/Control}'],
+  ['Cmd+Z and Cmd+Shift+Z', '{Meta>}z{/Meta}', '{Meta>}{Shift>}Z{/Shift}{/Meta}'],
+  ['Ctrl+Z and Ctrl+Y', '{Control>}z{/Control}', '{Control>}y{/Control}'],
+])('%s undo and redo', async (_keys, undoKeys, redoKeys) => {
+  const { server } = await openProject([{ start: 0, end: 5 }]);
+  await click('Delete Segment 1');
+
+  await userEvent.keyboard(undoKeys);
+  expect(listed()).toEqual(['0:00.000 – 0:00.200']);
+  await waitFor(() => expect(server.segments).toEqual([{ start: 0, end: 5 }]));
+
+  await userEvent.keyboard(redoKeys);
+  expect(listed()).toEqual([]);
+  await waitFor(() => expect(server.segments).toEqual([]));
+});
+
+test('keys that are not the shortcut do nothing', async () => {
+  await openProject([{ start: 0, end: 5 }]);
+  await click('Delete Segment 1');
+
+  await userEvent.keyboard('z{Control>}{Alt>}z{/Alt}{/Control}');
+
+  expect(listed()).toEqual([]);
+});
+
+test('while the user types in a field, the undo keys belong to the field', async () => {
+  await openProject([{ start: 0, end: 5 }]);
+  await click('Delete Segment 1');
+  const field = document.body.appendChild(document.createElement('input'));
+
+  field.focus();
+  await userEvent.keyboard('{Control>}z{/Control}');
+  expect(listed()).toEqual([]);
+
+  field.remove();
+  await userEvent.keyboard('{Control>}z{/Control}');
+  expect(listed()).toEqual(['0:00.000 – 0:00.200']);
+});
+
+test('undoing clears the reason of a refusal', async () => {
+  await openProject([
+    { start: 0, end: 5 },
+    { start: 10, end: 21 },
+  ]);
+  await click('Delete Segment 1');
+  await mark(0.4, 0.8);
+  await click('Create Segment');
+  expect(screen.getByRole('alert')).toHaveTextContent('Segments cannot overlap');
+
+  await click('Undo');
+
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 test('the timeline follows the player, and clicking it seeks', async () => {

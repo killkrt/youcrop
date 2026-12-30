@@ -3,6 +3,13 @@ import type { Segment } from '../shared/segments.ts';
 import type { Playback } from './playback.ts';
 
 /**
+ * How long before the end of a Segment to leave it: about two repaints. Later,
+ * the first frame outside would stay on screen for as long as the skip takes,
+ * and the cut would look wrong. This way the last frame inside does.
+ */
+const EARLY_SECONDS = 0.03;
+
+/**
  * Plays only the Segments. While a Preview is on, whatever would play outside
  * them is skipped: that is all it does, so the user can pause, seek and edit as
  * usual. It always follows the latest Segments.
@@ -19,6 +26,10 @@ export class Preview {
    * run past a whole Segment since the last look at it.
    */
   #reached = 0;
+  /** Undoes `#cover`, while the player is covered. */
+  #uncover: (() => void) | null = null;
+  /** Where the last seek went, in seconds. */
+  #landed: number | null = null;
 
   constructor(playback: Playback) {
     this.#playback = playback;
@@ -34,10 +45,12 @@ export class Preview {
     return () => void this.#listeners.delete(listener);
   };
 
-  /** Takes the Segments as they are now. A Preview left with none ends. */
+  /** Takes the Segments as they are now, at once. A Preview left with none ends. */
   setSegments(segments: readonly Segment[]): void {
     this.#segments = segments;
-    if (segments.length === 0 && this.on) this.stop();
+    if (!this.on) return;
+    if (segments.length === 0) this.stop();
+    else this.#follow();
   }
 
   /** Plays from the first Segment. */
@@ -49,7 +62,18 @@ export class Preview {
     this.#off = new AbortController();
     const { signal } = this.#off;
     signal.addEventListener('abort', this.#playback.subscribe(this.#follow));
-    video.addEventListener('seeking', () => (this.#reached = this.#playback.frame), { signal });
+    const onSeek = () => {
+      this.#reached = this.#playback.frame;
+      this.#landed = video.currentTime;
+    };
+    video.addEventListener('seeking', onSeek, { signal });
+    video.addEventListener('seeked', this.#endCover, { signal });
+    signal.addEventListener('abort', this.#endCover);
+    const onDraw = (frame: number) => {
+      const kept = this.#segments.some(({ start, end }) => start <= frame && frame < end);
+      if (video.seeking && !video.paused && !kept) this.#cover(video);
+    };
+    signal.addEventListener('abort', this.#playback.onDraw(onDraw));
     video.addEventListener('ended', () => this.#playedTo(Infinity), { signal });
 
     this.#playFrom(first.start);
@@ -66,10 +90,13 @@ export class Preview {
   };
 
   readonly #follow = () => {
-    const { video, frame } = this.#playback;
+    const { video } = this.#playback;
     // Paused, the user may look anywhere. The end of the Source has its own event.
     if (video === null || video.paused || video.seeking || video.ended) return;
-    this.#playedTo(frame);
+    // Until it moves again the player may not have drawn the frame it went to,
+    // which can be all there is of a very short Segment.
+    const early = video.currentTime === this.#landed ? 0 : EARLY_SECONDS;
+    this.#playedTo(this.#playback.frameIn(early));
   };
 
   /** Goes on, skips to the next Segment, or ends, now that the player got to a frame. */
@@ -98,6 +125,28 @@ export class Preview {
     // Refused when the Source cannot be played, which the player tells by itself.
     if (video?.paused) video.play().catch(() => {});
   }
+
+  /**
+   * Makes the player black and silent until its seek ends. For a player that
+   * goes on outside the Segments while it waits for the Source, as WebKit's
+   * does. It is not paused, so what the user does meanwhile works as always.
+   */
+  #cover(video: HTMLVideoElement): void {
+    if (this.#uncover !== null) return;
+    const { muted } = video;
+    video.muted = true;
+    video.style.filter = 'brightness(0)';
+    this.#uncover = () => {
+      // Unless the user has turned the sound on in the meantime.
+      if (video.muted) video.muted = muted;
+      video.style.filter = '';
+    };
+  }
+
+  readonly #endCover = () => {
+    this.#uncover?.();
+    this.#uncover = null;
+  };
 
   #notify(): void {
     for (const listener of this.#listeners) listener();
