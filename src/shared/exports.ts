@@ -1,12 +1,17 @@
 import type { SegmentList } from './segments.ts';
 
 /** What an Export can be. */
-export type ExportType = 'video';
+export type ExportType = 'video' | 'audio' | 'gif';
+
+/** How large a GIF is: see `GIF_WIDTHS`. */
+export type GifSize = 'small' | 'medium' | 'large';
 
 /** One of the answers of `GET /api/projects/:id/exports`, which has the newest first. */
 export interface Export {
   id: string;
   type: ExportType;
+  /** Only a GIF has it. */
+  gifSize?: GifSize;
   /** When the user asked for it, in ISO 8601. */
   createdAt: string;
   state: ExportState;
@@ -40,4 +45,6 @@ export type ExportState =
  */
 export interface NewExport extends SegmentList {
   type: ExportType;
+  /** Only a GIF has it. */
+  gifSize?: GifSize;
 }

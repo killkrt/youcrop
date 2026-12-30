@@ -1,32 +1,33 @@
-import type { Export, ExportType } from '../shared/exports.ts';
+import type { Export } from '../shared/exports.ts';
+import type { Media } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
 import { ActionButton } from './ActionButton.tsx';
 import { cancelExport, createExport, deleteExport, exportFileUrl, retryExport } from './api.ts';
 import { DeleteButton } from './DeleteButton.tsx';
+import { NewExportForm, TYPE_NAMES } from './NewExportForm.tsx';
 import { formatSize } from './size-format.ts';
 import { formatTime } from './time-format.ts';
 import { useExports } from './use-exports.ts';
 
-const TYPE_NAMES: Record<ExportType, string> = { video: 'Video (MP4)' };
-
 export interface ExportsProps {
   projectId: string;
+  media: Media;
   /** The ones on the page, which the server may not have yet. */
   segments: readonly Segment[];
 }
 
 /** Makes Exports from the Segments, and lists the ones made so far. */
-export function Exports({ projectId, segments }: ExportsProps) {
+export function Exports({ projectId, media, segments }: ExportsProps) {
   const { exports, error, reload } = useExports(projectId);
 
   return (
     <section>
       <h2>Exports</h2>
-      <ActionButton
-        label="Export as video"
-        disabled={segments.length === 0}
-        onAction={async () => {
-          await createExport(projectId, { type: 'video', segments });
+      <NewExportForm
+        media={media}
+        segments={segments}
+        onExport={async (newExport) => {
+          await createExport(projectId, newExport);
           reload();
         }}
       />
@@ -57,8 +58,8 @@ interface ExportViewProps {
 }
 
 function ExportView({ projectId, item, onChanged }: ExportViewProps) {
-  const { id, type, createdAt, state } = item;
-  const name = TYPE_NAMES[type];
+  const { id, type, gifSize, createdAt, state } = item;
+  const name = gifSize ? `${TYPE_NAMES[type]} (${gifSize})` : TYPE_NAMES[type];
   const date = new Date(createdAt).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
 
   const cancelButton = (

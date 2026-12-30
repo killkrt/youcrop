@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { Export, ExportState, ExportType, NewExport } from '../shared/exports.ts';
-import { cutTogether, MP4, type OutputFormat } from './cut.ts';
+import { extname, join } from 'node:path';
+import type { Export, ExportState, NewExport } from '../shared/exports.ts';
+import { cutTogether } from './cut.ts';
+import { formatOf } from './formats.ts';
 import { HttpError } from './http-error.ts';
 import type { Jobs, JobState } from './jobs.ts';
 import { probeDuration } from './media.ts';
@@ -14,8 +15,6 @@ import {
 } from './project-store.ts';
 import { acceptSegments } from './segments.ts';
 import type { WorkDirs } from './work-dirs.ts';
-
-const FORMATS: Record<ExportType, OutputFormat> = { video: MP4 };
 
 export interface ExportJobsOptions {
   ffmpegPath: string;
@@ -44,10 +43,11 @@ export class ExportJobs {
   }
 
   /** Adds an Export of these Segments to the Project and starts making it, or puts it in the queue. */
-  async create(projectId: string, { type, segments }: NewExport): Promise<Export> {
+  async create(projectId: string, { type, gifSize, segments }: NewExport): Promise<Export> {
     const added: StoredExport = {
       id: randomUUID(),
       type,
+      ...(type === 'gif' && { gifSize }),
       createdAt: new Date().toISOString(),
       segments,
       file: null,
@@ -56,6 +56,9 @@ export class ExportJobs {
     const project = await this.#options.projects.update(projectId, (project) => {
       acceptSegments(project, segments);
       if (segments.length === 0) throw new HttpError(400, 'There are no Segments to export');
+      if (type === 'audio' && project.source.media?.hasAudio === false) {
+        throw new HttpError(400, 'This Source has no sound, so it cannot be exported as audio');
+      }
       return { ...project, exports: [...project.exports, added] };
     });
     this.#start(project, added);
@@ -111,17 +114,18 @@ export class ExportJobs {
   ): Promise<{ folder: string; file: string; title: string; extension: string }> {
     const { projects } = this.#options;
     const project = await projects.read(projectId);
-    const { type, file } = findExport(project, exportId);
+    const { file } = findExport(project, exportId);
     if (file === null) throw new HttpError(404, 'This Export has no file yet');
     return {
       folder: projects.exportsFolder(projectId),
       file: file.name,
       title: project.title,
-      extension: FORMATS[type].extension,
+      extension: extname(file.name).slice(1),
     };
   }
 
-  #start(project: StoredProject, { id, type, segments }: StoredExport): boolean {
+  #start(project: StoredProject, stored: StoredExport): boolean {
+    const { id, segments } = stored;
     const { ffmpegPath, ffprobePath, jobs, projects, workDirs } = this.#options;
     const { media } = project.source;
     if (media === null) throw new HttpError(409, 'The Source is not here yet');
@@ -134,7 +138,7 @@ export class ExportJobs {
             source: join(folder, file),
             media,
             segments,
-            format: FORMATS[type],
+            format: formatOf(stored, media),
             workDir,
             signal,
             onProgress,
@@ -164,10 +168,10 @@ export class ExportJobs {
     stored: StoredExport,
     before?: ReadonlyMap<string, JobState>,
   ): Export {
-    const { id, type, createdAt } = stored;
+    const { id, type, gifSize, createdAt } = stored;
     const key = jobKey(projectId, id);
     const job = this.#options.jobs.get(key) ?? before?.get(key);
-    return { id, type, createdAt, state: stateOf(stored, job) };
+    return { id, type, gifSize, createdAt, state: stateOf(stored, job) };
   }
 }
 

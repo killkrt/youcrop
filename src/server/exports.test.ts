@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
-import { access, readdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import { expect, test, vi } from 'vitest';
-import type { Export } from '../shared/exports.ts';
+import type { Export, GifSize, NewExport } from '../shared/exports.ts';
 import type { Project } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
 import { fakeDownloader, fakeProgram, tempDir, testApp } from './testing.ts';
@@ -30,11 +30,18 @@ async function readyProject(app: FastifyInstance): Promise<string> {
   return id;
 }
 
-function postExport(app: FastifyInstance, projectId: string, segments: Segment[]) {
+type Kind = Omit<NewExport, 'segments'>;
+
+function postExport(
+  app: FastifyInstance,
+  projectId: string,
+  segments: Segment[],
+  kind: Kind = { type: 'video' },
+) {
   return app.inject({
     method: 'POST',
     url: `/api/projects/${projectId}/exports`,
-    payload: { type: 'video', segments },
+    payload: { ...kind, segments },
   });
 }
 
@@ -291,11 +298,155 @@ test('a Source with odd sizes gives an Export that plays everywhere', async () =
   expect(streams).toMatchObject([{ width: 160, height: 90, pix_fmt: 'yuv420p' }]);
 });
 
-/** An ffmpeg that waits, while it cuts the pictures of an Export, until the test lets it go. */
-async function heldFfmpeg() {
+test('an audio Export is one MP3 with only the sound of the Segments', async () => {
+  const app = await testApp({ downloader: downloaderOf(await numberedVideo()) });
+  const id = await readyProject(app);
+
+  const started = await postExport(app, id, spread, { type: 'audio' });
+
+  expect(started.statusCode).toBe(201);
+  const made = await exportEnds(app, id);
+  const { file, response, format, streams } = await probeExport(app, id, made.id);
+  const frames = framesOf(spread);
+  expect(made).toMatchObject({
+    type: 'audio',
+    state: { status: 'ready', duration: frames.length / 25, size: response.rawPayload.length },
+  });
+  expect(response.headers['content-type']).toBe('audio/mpeg');
+  expect(response.headers['content-disposition']).toContain('.mp3"');
+  expect(format.format_name).toBe('mp3');
+  expect(streams).toMatchObject([{ codec_type: 'audio', codec_name: 'mp3' }]);
+  expect(await levelsIn(file, frames.length)).toEqual(frames.map((frame) => frame % 6));
+});
+
+test('a Source without sound cannot be exported as audio, and the user is told why', async () => {
+  const app = await testApp({ downloader: downloaderOf(await numberedVideo({ sound: null })) });
+  const id = await readyProject(app);
+
+  const response = await postExport(app, id, spread, { type: 'audio' });
+
+  expect(response.statusCode).toBe(400);
+  expect(response.json()).toMatchObject({
+    message: 'This Source has no sound, so it cannot be exported as audio',
+  });
+  expect(await listExports(app, id)).toEqual([]);
+});
+
+test.each<[GifSize, number, number]>([
+  ['small', 320, 180],
+  ['medium', 480, 270],
+  ['large', 640, 360],
+])('a %s GIF Export is %i pixels wide and has no sound', async (gifSize, width, height) => {
+  const path = join(await tempDir(), 'wide.mp4');
+  await run('ffmpeg', [
+    ...['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=960x540:rate=25:duration=2'],
+    ...['-f', 'lavfi', '-i', 'sine=duration=2', '-pix_fmt', 'yuv420p', path],
+  ]);
+  const app = await testApp({ downloader: downloaderOf(path) });
+  const id = await readyProject(app);
+
+  const segments = [
+    { start: 5, end: 15 },
+    { start: 30, end: 45 },
+  ];
+  const started = await postExport(app, id, segments, { type: 'gif', gifSize });
+
+  expect(started.statusCode).toBe(201);
+  expect(started.json()).toMatchObject({ type: 'gif', gifSize });
+  const made = await exportEnds(app, id);
+  const { response, format, streams } = await probeExport(app, id, made.id);
+  expect(made).toMatchObject({
+    type: 'gif',
+    gifSize,
+    state: { status: 'ready', duration: 1, size: response.rawPayload.length },
+  });
+  expect(response.headers['content-type']).toBe('image/gif');
+  expect(response.headers['content-disposition']).toContain('.gif"');
+  expect(format).toMatchObject({ format_name: 'gif', duration: '1.000000' });
+  expect(streams).toMatchObject([{ codec_name: 'gif', width, height }]);
+});
+
+/** When each picture of a file goes on screen, in seconds. */
+async function pictureTimes(file: string): Promise<number[]> {
+  const { stdout } = await run('ffprobe', [
+    ...['-v', 'error', '-select_streams', 'v:0', '-of', 'csv=p=0'],
+    ...['-show_entries', 'packet=pts_time', file],
+  ]);
+  return stdout.trim().split('\n').map(Number);
+}
+
+/** Exports the Segments of a `numberedVideo` as a GIF and tells what is in the file. */
+async function gifOfNumbered(video: string, segments: Segment[]) {
+  const app = await testApp({ downloader: downloaderOf(video) });
+  const id = await readyProject(app);
+  await postExport(app, id, segments, { type: 'gif', gifSize: 'large' });
+  const made = await exportEnds(app, id);
+  expect(made.state).toMatchObject({ status: 'ready' });
+  const { file, format, streams } = await probeExport(app, id, made.id);
+  return {
+    numbers: await numbersIn(file),
+    times: await pictureTimes(file),
+    duration: Number(format.duration),
+    streams,
+  };
+}
+
+test('a GIF Export takes every other frame of the Segments, across their joins too', async () => {
+  // Some Segments of a single frame, far enough from each other to be cut apart.
+  const segments = [
+    { start: 10, end: 13 },
+    { start: 270, end: 271 },
+    { start: 530, end: 531 },
+    { start: 790, end: 800 },
+  ];
+
+  const made = await gifOfNumbered(await numberedVideo({ pictures: 34, sound: null }), segments);
+
+  expect(made.numbers).toEqual([10, 12, 530, 791, 793, 795, 797, 799]);
+  expect(made.times).toEqual([0, 0.08, 0.16, 0.24, 0.32, 0.4, 0.48, 0.56]);
+  // 15 frames: the last picture stays for one frame only.
+  expect(made.duration).toBe(0.6);
+  // A small Source is not enlarged.
+  expect(made.streams).toMatchObject([{ width: 128, height: 16 }]);
+});
+
+test('a GIF Export keeps the right time at 29.97 frames per second', async () => {
+  const video = await numberedVideo({ frameRate: '30000/1001', pictures: 21, sound: null });
+
+  const { times, duration } = await gifOfNumbered(video, [{ start: 0, end: 601 }]);
+
+  expect(times).toHaveLength(301);
+  for (const [index, time] of times.entries()) {
+    expect(Math.abs(time - (index * 2 * 1001) / 30000)).toBeLessThanOrEqual(0.005001);
+  }
+  expect(duration).toBe(20.05);
+});
+
+test('a GIF Export of a single frame is a file too', async () => {
+  const made = await gifOfNumbered(await numberedVideo(), [{ start: 7, end: 8 }]);
+
+  expect(made.numbers).toEqual([7]);
+  expect(made.duration).toBe(0.04);
+});
+
+test('a GIF Export without a known size is refused', async () => {
+  const app = await testApp();
+  const id = await readyProject(app);
+
+  const response = await postExport(app, id, [{ start: 0, end: 1 }], { type: 'gif' });
+
+  expect(response.statusCode).toBe(400);
+  expect(await listExports(app, id)).toEqual([]);
+});
+
+/**
+ * An ffmpeg that waits, at one step of an Export, until the test lets it go.
+ * The step is told by a word in its arguments: cutting the pictures, if not said.
+ */
+async function heldFfmpeg(step = 'pictures-') {
   const dir = await tempDir();
   const ffmpegPath = await fakeProgram(`
-    case "$*" in *pictures-*)
+    case "$*" in *${step}*)
       echo out_time_us=200000
       touch '${dir}/started'
       while [ ! -f '${dir}/go' ]; do sleep 0.02; done
@@ -345,6 +496,36 @@ test('a Project keeps all its Exports, newest first, after a restart too', async
   const again = await probeExport(after, id, first.id);
   const [listed] = (await after.inject('/api/projects')).json();
   expect(listed.diskSpace).toBeGreaterThan(again.response.rawPayload.length);
+});
+
+test('Exports saved by the first versions are still listed, and can be retried', async () => {
+  const dataDir = await tempDir();
+  const before = await testApp({ dataDir });
+  const id = await readyProject(before);
+  await before.close();
+  const dataFile = join(dataDir, 'projects', id, 'project.json');
+  const segments = [{ start: 0, end: 25 }];
+  const old = { type: 'video', createdAt: '2026-12-30T10:00:00.000Z', segments };
+  const saved = [
+    { ...old, id: 'done', file: { name: 'done.mp4', duration: 1, size: 7 }, error: null },
+    { ...old, id: 'failed', file: null, error: 'The disk of the server is full' },
+  ];
+  const project = JSON.parse(await readFile(dataFile, 'utf8'));
+  await writeFile(dataFile, JSON.stringify({ ...project, exports: saved }));
+  await mkdir(join(dataDir, 'projects', id, 'exports'));
+  await writeFile(join(dataDir, 'projects', id, 'exports', 'done.mp4'), 'a video');
+
+  const after = await testApp({ dataDir });
+
+  expect(await listExports(after, id)).toMatchObject([
+    { id: 'failed', type: 'video', state: { status: 'failed' } },
+    { id: 'done', type: 'video', state: { status: 'ready', duration: 1, size: 7 } },
+  ]);
+  const file = await after.inject(fileUrl(id, 'done'));
+  expect(file.payload).toBe('a video');
+  expect(file.headers['content-disposition']).toContain('.mp4"');
+  await after.inject({ method: 'POST', url: `/api/projects/${id}/exports/failed/retry` });
+  expect(await exportEnds(after, id)).toMatchObject({ type: 'video', state: { status: 'ready' } });
 });
 
 test.each<[string, Segment[], string]>([
@@ -431,6 +612,74 @@ test('an Export cut short by a stop of the server is shown as failed and can be 
   expect(cut!.state).toEqual({ status: 'failed', message: 'The Export was interrupted' });
   await after.inject({ method: 'POST', url: `/api/projects/${id}/exports/${cut!.id}/retry` });
   expect((await exportEnds(after, id)).state).toMatchObject({ status: 'ready', duration: 1 });
+});
+
+const audio: Kind = { type: 'audio' };
+const gif: Kind = { type: 'gif', gifSize: 'small' };
+
+test.each<[string, Kind, string]>([
+  ['an MP3 whose sound is being cut', audio, 'sound-'],
+  ['an MP3 that is being written', audio, 'libmp3lame'],
+  ['a GIF whose palette is being made', gif, 'palettegen'],
+  ['a GIF that is being written', gif, 'paletteuse'],
+])('%s can be cancelled, leaves nothing behind and is retried as it was', async (_case, kind, step) => {
+  const dataDir = await tempDir();
+  const { ffmpegPath, started, letGo } = await heldFfmpeg(step);
+  const app = await testApp({ dataDir, ffmpegPath });
+  const id = await readyProject(app);
+  const first = (await postExport(app, id, [{ start: 0, end: 25 }], kind)).json<Export>();
+  const second = (await postExport(app, id, [{ start: 0, end: 50 }], kind)).json<Export>();
+  await started();
+  expect(await listExports(app, id)).toMatchObject([
+    { ...kind, state: { status: 'waiting' } },
+    { ...kind, state: { status: 'running' } },
+  ]);
+
+  const post = (made: Export, action: string) =>
+    app.inject({ method: 'POST', url: `/api/projects/${id}/exports/${made.id}/${action}` });
+  for (const made of [second, first]) {
+    const cancelled = await post(made, 'cancel');
+    expect(cancelled.json()).toEqual({ ...made, state: { status: 'cancelled' } });
+  }
+
+  expect(await readdir(join(dataDir, 'projects', id))).not.toContain('exports');
+  expect(await readdir(join(dataDir, '.youcrop-tmp'))).toEqual([]);
+
+  await letGo();
+  for (const made of [second, first]) expect((await post(made, 'retry')).json()).toMatchObject(kind);
+  await vi.waitFor(
+    async () =>
+      expect(await listExports(app, id)).toMatchObject([
+        { ...kind, id: second.id, state: { status: 'ready', duration: 2 } },
+        { ...kind, id: first.id, state: { status: 'ready', duration: 1 } },
+      ]),
+    { timeout: 4000 },
+  );
+  const { format } = await probeExport(app, id, first.id);
+  expect(format.format_name).toBe(kind.type === 'gif' ? 'gif' : 'mp3');
+});
+
+test.each<[string, Kind, string]>([
+  ['MP3', audio, 'libmp3lame'],
+  ['GIF', gif, 'palettegen'],
+])('a %s cut short by a stop of the server is retried as it was', async (_case, kind, step) => {
+  const dataDir = await tempDir();
+  const { ffmpegPath, started } = await heldFfmpeg(step);
+  const before = await testApp({ dataDir, ffmpegPath });
+  const id = await readyProject(before);
+  await postExport(before, id, [{ start: 0, end: 25 }], kind);
+  await started();
+  await before.close();
+
+  const after = await testApp({ dataDir });
+
+  const [cut] = await listExports(after, id);
+  expect(cut).toMatchObject({ ...kind, state: { message: 'The Export was interrupted' } });
+  await after.inject({ method: 'POST', url: `/api/projects/${id}/exports/${cut!.id}/retry` });
+  expect(await exportEnds(after, id)).toMatchObject({
+    ...kind,
+    state: { status: 'ready', duration: 1 },
+  });
 });
 
 test('deleting an Export removes its file and leaves the others', async () => {

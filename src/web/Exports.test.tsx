@@ -2,18 +2,18 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test } from 'vitest';
 import type { Export, ExportState, NewExport } from '../shared/exports.ts';
+import type { Media } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
 import { App } from './App.tsx';
-import { failure, fakeServer, projectWith, readyCopy } from './testing.ts';
+import { failure, fakeServer, projectWith, sampleMedia } from './testing.ts';
 
 beforeEach(() => window.history.replaceState(null, '', '/projects/p1'));
 
-const exportWith = (id: string, state: ExportState): Export => ({
-  id,
-  type: 'video',
-  createdAt: '2026-12-30T10:00:00.000Z',
-  state,
-});
+const exportWith = (
+  id: string,
+  state: ExportState,
+  kind: Omit<NewExport, 'segments'> = { type: 'video' },
+): Export => ({ id, ...kind, createdAt: '2026-12-30T10:00:00.000Z', state });
 
 const ready: ExportState = { status: 'ready', duration: 12.345, size: 3_400_000 };
 
@@ -23,11 +23,15 @@ async function openProject(
   {
     segments = [{ start: 10, end: 20 }],
     answers = {},
-  }: { segments?: Segment[]; answers?: Record<string, unknown> } = {},
+    media = {},
+  }: { segments?: Segment[]; answers?: Record<string, unknown>; media?: Partial<Media> } = {},
 ) {
   const server = { exports, created: [] as NewExport[] };
   fakeServer({
-    'GET /api/projects/p1': projectWith(readyCopy, segments),
+    'GET /api/projects/p1': projectWith(
+      { status: 'ready', media: { ...sampleMedia, ...media } },
+      segments,
+    ),
     'GET /api/projects/p1/exports': () => server.exports,
     'POST /api/projects/p1/exports': (body: unknown) => {
       server.created.push(body as NewExport);
@@ -50,13 +54,13 @@ const listed = () =>
 test('without Segments there is nothing to export', async () => {
   await openProject([], { segments: [] });
 
-  expect(screen.getByRole('button', { name: 'Export as video' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled();
 });
 
 test('an Export starts, shows its progress and ends with a file to download', async () => {
   const server = await openProject([]);
 
-  await click('Export as video');
+  await click('Export');
 
   expect(await screen.findByText('Exporting…')).toBeVisible();
   expect(screen.getByText(/You can close this page/)).toBeVisible();
@@ -72,6 +76,108 @@ test('an Export starts, shows its progress and ends with a file to download', as
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
 });
 
+const choose = (label: string, option: string) =>
+  userEvent.selectOptions(screen.getByLabelText(label), option);
+
+test('the user chooses the type of the Export, and for a GIF its size', async () => {
+  const server = await openProject([], { media: { width: 1920, height: 1080 } });
+  expect(screen.getByLabelText('Export as')).toHaveDisplayValue('Video (MP4)');
+  expect(screen.queryByLabelText('Size')).not.toBeInTheDocument();
+  const segments = [{ start: 10, end: 20 }];
+
+  await choose('Export as', 'Audio (MP3)');
+  await click('Export');
+  await choose('Export as', 'GIF');
+  expect(screen.getByLabelText('Size')).toHaveDisplayValue('Medium (480 pixels wide)');
+  await click('Export');
+  await choose('Size', 'Large (640 pixels wide)');
+  await click('Export');
+
+  await waitFor(() =>
+    expect(server.created).toEqual([
+      { type: 'audio', segments },
+      { type: 'gif', gifSize: 'medium', segments },
+      { type: 'gif', gifSize: 'large', segments },
+    ]),
+  );
+});
+
+test('the sizes of a GIF are the ones it will have, also when the Source is small', async () => {
+  await openProject([], { media: { width: 400, height: 300 } });
+
+  await choose('Export as', 'GIF');
+
+  const sizes = within(screen.getByLabelText('Size')).getAllByRole('option');
+  expect(sizes.map((option) => option.textContent)).toEqual([
+    'Small (320 pixels wide)',
+    'Medium (400 pixels wide)',
+    'Large (400 pixels wide)',
+  ]);
+});
+
+test('the list tells what each Export is', async () => {
+  await openProject([
+    exportWith('e4', ready, { type: 'gif', gifSize: 'small' }),
+    exportWith('e3', { status: 'waiting' }, { type: 'gif', gifSize: 'large' }),
+    exportWith('e2', ready, { type: 'audio' }),
+    exportWith('e1', ready),
+  ]);
+
+  await waitFor(() => expect(listed()).toHaveLength(4));
+  const names = ['GIF (small)', 'GIF (large)', 'Audio (MP3)', 'Video (MP4)'];
+  for (const [index, name] of names.entries()) {
+    expect(listed()[index]).toHaveTextContent(new RegExp(`^${RegExp.escape(name)} ·`));
+  }
+});
+
+test('a GIF longer than 30 seconds comes with a warning, and can be made all the same', async () => {
+  // 25 frames per second: the first Segment lasts 20 seconds, both last 30.04.
+  const segments = [
+    { start: 0, end: 500 },
+    { start: 600, end: 851 },
+  ];
+  const server = await openProject([], {
+    segments,
+    media: { duration: 60, width: 1920, height: 1080 },
+  });
+  const warning = () => screen.queryByText(/it will last/);
+  expect(warning()).not.toBeInTheDocument();
+
+  await choose('Export as', 'GIF');
+
+  // 376 frames of 480 x 270 pixels.
+  expect(warning()).toHaveTextContent('Long GIF: it will last 0:30.040 and take about 19 MB.');
+  expect(warning()).toHaveTextContent(/rough guess.*twice as much.*much less/);
+  await choose('Size', 'Large (640 pixels wide)');
+  expect(warning()).toHaveTextContent('about 35 MB');
+  await click('Export');
+  await waitFor(() => expect(server.created).toHaveLength(1));
+
+  await click('Delete Segment 2');
+  expect(warning()).not.toBeInTheDocument();
+});
+
+test('30 seconds of GIF come without a warning', async () => {
+  await openProject([], { segments: [{ start: 0, end: 750 }], media: { duration: 60 } });
+
+  await choose('Export as', 'GIF');
+
+  expect(screen.queryByText(/it will last/)).not.toBeInTheDocument();
+});
+
+test('from a Source without sound there is no audio to export, and the page says so', async () => {
+  await openProject([], { media: { hasAudio: false } });
+  const reason = 'This Source has no sound, so there is no audio to export.';
+  expect(screen.queryByText(reason)).not.toBeInTheDocument();
+
+  await choose('Export as', 'Audio (MP3)');
+
+  expect(screen.getByText(reason)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled();
+  await choose('Export as', 'GIF');
+  expect(screen.getByRole('button', { name: 'Export' })).toBeEnabled();
+});
+
 test('an Export right after a change uses the Segments on the page, saved or not', async () => {
   const saving = Promise.withResolvers<unknown>();
   const server = await openProject([], {
@@ -83,7 +189,7 @@ test('an Export right after a change uses the Segments on the page, saved or not
   });
 
   await click('Delete Segment 1');
-  await click('Export as video');
+  await click('Export');
 
   await waitFor(() =>
     expect(server.created).toEqual([{ type: 'video', segments: [{ start: 10, end: 20 }] }]),
@@ -96,10 +202,10 @@ test('when an Export cannot start, the user is told why', async () => {
     answers: { 'POST /api/projects/p1/exports': failure(409, 'The Source is not here yet') },
   });
 
-  await click('Export as video');
+  await click('Export');
 
   expect(await screen.findByRole('alert')).toHaveTextContent('The Source is not here yet');
-  expect(screen.getByRole('button', { name: 'Export as video' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Export' })).toBeEnabled();
 });
 
 test('a failed Export says why and can be retried', async () => {

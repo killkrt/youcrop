@@ -7,26 +7,43 @@ import { runProgram } from './run-program.ts';
 
 /**
  * How to write one kind of file. The Segments are first cut into pieces,
- * pictures and sound apart; then one last run joins the pieces into the file.
+ * pictures and sound apart; then the pieces are joined into the file.
  */
 export interface OutputFormat {
   extension: string;
-  /** Encodes the pictures of a piece. */
-  pictureArgs: string[];
-  /** Writes the file. The pictures come in as encoded above, the sound not compressed. */
-  fileArgs: string[];
+  /** How to encode the pictures of a piece, or null for a file with only sound. */
+  pictures: PictureFormat | null;
+  /** Whether the file has the sound of the Source. */
+  hasSound: boolean;
+  /** How long joining takes, compared to cutting the pictures. */
+  joinEffort: number;
+  join(joining: Joining): Promise<void>;
 }
 
-export const MP4: OutputFormat = {
-  extension: 'mp4',
-  // The pixel format is the only one that plays everywhere.
-  pictureArgs: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'],
-  fileArgs: [
-    ...['-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k'],
-    // The index goes first, so that a browser can play the file while it loads.
-    ...['-movflags', '+faststart', '-f', 'mp4'],
-  ],
-};
+export interface PictureFormat {
+  /** Takes one frame every this many of the Segments. */
+  frameStep: number;
+  /** The last filter on the frames taken. */
+  filter: string;
+  args: string[];
+}
+
+/** The pieces, ready to become one file. */
+export interface Joining {
+  /** Arguments that open the pieces: pictures as encoded above, sound not compressed. */
+  inputs: string[];
+  /** Arguments that put the sound of the pieces end to end. */
+  soundArgs: string[];
+  /** Where to write the file. */
+  output: string;
+  /** For files on the way to that one. */
+  workDir: string;
+  media: Media;
+  /** How many frames the Segments have in all. */
+  frames: number;
+  /** Runs ffmpeg. */
+  run(args: string[]): Promise<void>;
+}
 
 export interface CutRequest {
   ffmpegPath: string;
@@ -44,25 +61,31 @@ export interface CutRequest {
 /**
  * Joins the Segments into one new file in `workDir` and returns its path.
  *
- * The file has one picture for each frame of the Segments: the one the player
- * shows in the middle of that frame. So it holds what the user saw, also when
+ * Its pictures are taken from the frames of the Segments, all or one every
+ * `frameStep`: for each, the one the player shows in the middle of it. So it holds what the user saw, also when
  * the Source has a variable frame rate or its sound outlasts its pictures.
  */
 export async function cutTogether(request: CutRequest): Promise<string> {
   const { media, format, workDir, onProgress } = request;
   const pieces = piecesOf(request.segments, media);
-  const tracks = media.hasAudio ? [SOUND, PICTURES] : [PICTURES];
-  const totalWork = sum(tracks.map(({ effort }) => effort)) * sum(pieces.map((p) => p.frames));
+  const tracks: Track[] = [];
+  if (format.hasSound && media.hasAudio) tracks.push(SOUND);
+  if (format.pictures) tracks.push(picturesFor(format.pictures));
+  const totalFrames = sum(pieces.map(({ frames }) => frames));
+  const totalWork = (sum(tracks.map(({ effort }) => effort)) + format.joinEffort) * totalFrames;
   let workDone = 0;
+  /** Tells the progress of a step from the seconds it has written so far. */
+  const progressOf = (frames: number, effort: number) => (seconds: number) =>
+    onProgress((workDone + Math.min(seconds * media.frameRate, frames) * effort) / totalWork);
+
   const inputs: string[] = [];
   for (const track of tracks) {
     let list = 'ffconcat version 1.0\n';
     for (const [index, piece] of pieces.entries()) {
+      // So short that no frame is taken from it.
+      if (firstTaken(piece, track.frameStep) >= piece.frames) continue;
       const name = `${track.name}-${index}.mov`;
-      await cutPiece(request, piece, track, name, (seconds) => {
-        const frames = Math.min(seconds * media.frameRate, piece.frames);
-        onProgress((workDone + frames * track.effort) / totalWork);
-      });
+      await cutPiece(request, piece, track, name, progressOf(piece.frames, track.effort));
       workDone += piece.frames * track.effort;
       list += `file ${name}\nduration ${timeOf(media, piece.frames).toFixed(6)}\n`;
     }
@@ -72,9 +95,17 @@ export async function cutTogether(request: CutRequest): Promise<string> {
   }
 
   const output = join(workDir, `joined.${format.extension}`);
-  // The pieces' sound is exact to the sample: put it end to end, whatever their clocks say.
-  const soundArgs = media.hasAudio ? ['-af', 'asetpts=N/SR/TB'] : [];
-  await runFfmpeg(request, [...inputs, ...soundArgs, ...format.fileArgs, output]);
+  const onTime = progressOf(totalFrames, format.joinEffort);
+  await format.join({
+    inputs,
+    // The pieces' sound is exact to the sample: put it end to end, whatever their clocks say.
+    soundArgs: tracks.includes(SOUND) ? ['-af', 'asetpts=N/SR/TB'] : [],
+    output,
+    workDir,
+    media,
+    frames: totalFrames,
+    run: (args) => runFfmpeg(request, args, onTime),
+  });
   return output;
 }
 
@@ -83,26 +114,29 @@ interface Track {
   name: string;
   /** How long it takes, compared to the others. */
   effort: number;
+  /** Takes one frame every this many of the Segments. */
+  frameStep: number;
   /** The filters that keep only the Segments of a piece, and call the result `out`. */
   graph(piece: Piece, media: Media): string[];
-  args(format: OutputFormat): string[];
+  /** How to encode the result. */
+  args: string[];
 }
 
 /*
  * Each track has its own runs of ffmpeg. In one run, a long sound over a few
  * pictures would pile up in memory while it waits for them.
  */
-const PICTURES: Track = {
-  name: 'pictures',
-  effort: 1,
-  graph: pictureGraph,
-  args: ({ pictureArgs }) => pictureArgs,
-};
+function picturesFor(format: PictureFormat): Track {
+  const { frameStep, args } = format;
+  const graph = (piece: Piece, media: Media) => pictureGraph(piece, media, format);
+  return { name: 'pictures', effort: 1, frameStep, graph, args };
+}
 const SOUND: Track = {
   name: 'sound',
   effort: 0.05,
+  frameStep: 1,
   graph: soundGraph,
-  args: () => ['-c:a', 'pcm_s16le'],
+  args: ['-c:a', 'pcm_s16le'],
 };
 
 /** Segments close to each other, cut in one go. */
@@ -145,6 +179,14 @@ function piecesOf(segments: readonly Segment[], media: Media): Piece[] {
   return pieces;
 }
 
+/**
+ * The first frame to take from a piece, counted from its own start. The count
+ * of every `frameStep` goes on from piece to piece: the file's rhythm is even.
+ */
+function firstTaken({ framesBefore }: Piece, frameStep: number): number {
+  return (frameStep - (framesBefore % frameStep)) % frameStep;
+}
+
 /** Room before a piece, in seconds: gives the first frame its picture, and the sound its start. */
 const LEAD_IN = 1;
 
@@ -155,7 +197,7 @@ async function cutPiece(
   name: string,
   onTime: (seconds: number) => void,
 ): Promise<void> {
-  const { source, media, format, workDir } = request;
+  const { source, media, workDir } = request;
   // In a file: many Segments do not fit in the arguments of a program.
   const graphFile = join(workDir, 'graph.txt');
   await writeFile(graphFile, track.graph(piece, media).join(';\n'));
@@ -166,7 +208,7 @@ async function cutPiece(
     // Keep the Source's own clock, also after the jump: the one the player shows.
     ...['-copyts', ...jump],
     ...['-protocol_whitelist', 'file', '-f', 'mp4', '-i', source],
-    ...['-/filter_complex', graphFile, '-map', '[out]', ...track.args(format)],
+    ...['-/filter_complex', graphFile, '-map', '[out]', ...track.args],
     // The Source's chapters and tags are not about this file.
     ...['-map_metadata', '-1', '-map_chapters', '-1'],
     ...['-f', 'mov', join(workDir, name)],
@@ -175,7 +217,9 @@ async function cutPiece(
 }
 
 /** Puts one picture on each frame of the grid, then keeps the frames of the Segments. */
-function pictureGraph({ segments }: Piece, media: Media): string[] {
+function pictureGraph(piece: Piece, media: Media, format: PictureFormat): string[] {
+  const { segments } = piece;
+  const { frameStep, filter } = format;
   const [frames, seconds] = asFraction(media.frameRate);
   const rate = `${frames}/${seconds}`;
   const { start } = segments[0]!;
@@ -191,8 +235,10 @@ function pictureGraph({ segments }: Piece, media: Media): string[] {
       // The clock ticks once per frame already: no division, which could round down.
       'setpts=N',
       `fps=${rate}`,
-      // Videos that play everywhere have even sizes.
-      'crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0[out]',
+      ...(frameStep > 1
+        ? [`select='eq(mod(n,${frameStep}),${firstTaken(piece, frameStep)})'`]
+        : []),
+      `${filter}[out]`,
     ].join(','),
   ];
 }
@@ -268,7 +314,7 @@ function asFraction(rate: number): [number, number] {
 async function runFfmpeg(
   { ffmpegPath, signal }: CutRequest,
   args: string[],
-  onTime: (seconds: number) => void = () => {},
+  onTime: (seconds: number) => void,
 ): Promise<void> {
   const { exitCode, stderr } = await runProgram(
     ffmpegPath,
