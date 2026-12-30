@@ -1,3 +1,4 @@
+import type { Export, NewExport } from '../shared/exports.ts';
 import type { LinkAnswer, ListedProject, NewProject, Project } from '../shared/project.ts';
 import type { Segment, SegmentList } from '../shared/segments.ts';
 import type { ServerStatus } from '../shared/status.ts';
@@ -53,6 +54,27 @@ export function saveSegments(id: string, segments: readonly Segment[]): Promise<
   });
 }
 
+export function fetchExports(projectId: string): Promise<Export[]> {
+  return request('GET', exportsUrl(projectId));
+}
+
+export function createExport(projectId: string, newExport: NewExport): Promise<Export> {
+  return request('POST', exportsUrl(projectId), newExport);
+}
+
+export function retryExport(projectId: string, exportId: string): Promise<Export> {
+  return request('POST', `${exportsUrl(projectId)}/${exportId}/retry`);
+}
+
+export function deleteExport(projectId: string, exportId: string): Promise<void> {
+  return request('DELETE', `${exportsUrl(projectId)}/${exportId}`);
+}
+
+/** Address of a finished Export. Opening it saves the file. */
+export function exportFileUrl(projectId: string, exportId: string): string {
+  return `${exportsUrl(projectId)}/${exportId}/file`;
+}
+
 /** Address of the Source copy, for the player. */
 export function sourceUrl(id: string): string {
   return `${projectUrl(id)}/source`;
@@ -69,6 +91,10 @@ export function messageOf(error: unknown): string {
 
 function projectUrl(id: string): string {
   return `/api/projects/${encodeURIComponent(id)}`;
+}
+
+function exportsUrl(projectId: string): string {
+  return `${projectUrl(projectId)}/exports`;
 }
 
 async function request<T>(

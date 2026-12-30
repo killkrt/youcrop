@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import type { ExportType } from '../shared/exports.ts';
 import type { Media, Quality } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
 import { HttpError } from './http-error.ts';
@@ -21,11 +22,26 @@ export interface StoredProject {
   };
   /** In time order. */
   segments: readonly Segment[];
+  /** Oldest first. */
+  exports: readonly StoredExport[];
+}
+
+export interface StoredExport {
+  id: string;
+  type: ExportType;
+  createdAt: string;
+  /** The Project's Segments when the user asked for the Export. */
+  segments: readonly Segment[];
+  /** Facts about the finished file, or null until there is one. Its size is in bytes. */
+  file: { name: string; duration: number; size: number } | null;
+  /** Why making it failed, or null. */
+  error: string | null;
 }
 
 const DATA_FILE = 'project.json';
 const SOURCE_FILE = 'source.mp4';
 const THUMBNAIL_FILE = 'thumbnail.jpg';
+const EXPORTS_FOLDER = 'exports';
 
 /** The Projects on disk: one folder each, named by id (ADR-0002). */
 export class ProjectStore {
@@ -45,6 +61,7 @@ export class ProjectStore {
       createdAt: new Date().toISOString(),
       source: { link: video.link, quality: video.quality, media: null, error: null },
       segments: [],
+      exports: [],
     };
     await mkdir(this.folder(project.id), { recursive: true });
     await this.#write(project);
@@ -55,8 +72,8 @@ export class ProjectStore {
   async read(id: string): Promise<StoredProject> {
     try {
       const project = JSON.parse(await readFile(join(this.folder(id), DATA_FILE), 'utf8'));
-      // Projects saved by the first versions have no Segments.
-      return { ...project, segments: project.segments ?? [] };
+      // Projects saved by the first versions have no Segments and no Exports.
+      return { ...project, segments: project.segments ?? [], exports: project.exports ?? [] };
     } catch (error) {
       if (isMissing(error)) throw notFound();
       throw error;
@@ -122,6 +139,55 @@ export class ProjectStore {
     return this.update(id, (project) => ({ ...project, source: { ...project.source, error } }));
   }
 
+  /** Changes one Export. Throws a 404 when it is not in the Project. */
+  updateExport(
+    id: string,
+    exportId: string,
+    change: (stored: StoredExport) => StoredExport,
+  ): Promise<StoredProject> {
+    return this.update(id, (project) => {
+      const changed = change(findExport(project, exportId));
+      const exports = project.exports.map((stored) => (stored.id === exportId ? changed : stored));
+      return { ...project, exports };
+    });
+  }
+
+  /** Moves the finished file of an Export into the Project. */
+  async addExportFile(
+    id: string,
+    exportId: string,
+    { path, duration, size }: { path: string; duration: number; size: number },
+  ): Promise<void> {
+    const name = `${exportId}${extname(path)}`;
+    const folder = this.exportsFolder(id);
+    // Not recursive: that would bring back the folder of a deleted Project.
+    await mkdir(folder).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    });
+    await rename(path, join(folder, name));
+    await this.updateExport(id, exportId, (stored) => ({
+      ...stored,
+      file: { name, duration, size },
+      error: null,
+    }));
+  }
+
+  /** Removes an Export and its file. Stop its job first. */
+  async deleteExport(id: string, exportId: string): Promise<void> {
+    const { file } = findExport(await this.read(id), exportId);
+    // The file goes first: if the server stops here, the Export can be deleted again.
+    if (file !== null) await rm(join(this.exportsFolder(id), file.name), { force: true });
+    await this.update(id, (project) => ({
+      ...project,
+      exports: project.exports.filter((stored) => stored.id !== exportId),
+    }));
+  }
+
+  /** The folder with the files of the Project's finished Exports. */
+  exportsFolder(id: string): string {
+    return join(this.folder(id), EXPORTS_FOLDER);
+  }
+
   /**
    * Removes the Project's folder. It leaves the Projects in one step, before
    * its files go one by one: a crash never leaves half a Project behind.
@@ -171,6 +237,13 @@ export class ProjectStore {
     await writeFile(`${path}.new`, `${JSON.stringify(project, null, 2)}\n`);
     await rename(`${path}.new`, path);
   }
+}
+
+/** Throws a 404 when the Project has no such Export. */
+export function findExport(project: StoredProject, exportId: string): StoredExport {
+  const stored = project.exports.find(({ id }) => id === exportId);
+  if (stored === undefined) throw new HttpError(404, 'This Export does not exist');
+  return stored;
 }
 
 function isId(name: string): boolean {

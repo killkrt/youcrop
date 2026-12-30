@@ -168,12 +168,14 @@ kbd {
   font: inherit;
 }
 
-.projects {
+.projects,
+.exports {
   list-style: none;
   padding: 0;
 }
 
-.projects li {
+.projects li,
+.exports li {
   display: flex;
   align-items: center;
   gap: 1rem;
@@ -187,6 +189,10 @@ kbd {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.exports li > :first-child {
+  flex: 1;
 }
 
 .thumbnail {
