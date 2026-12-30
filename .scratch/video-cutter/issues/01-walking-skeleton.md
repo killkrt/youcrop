@@ -1,6 +1,7 @@
 # 01 — Walking skeleton in Docker
 
 Status: ready-for-agent
+Blocked by: None (can start immediately)
 
 Spec: `../spec.md`
 
