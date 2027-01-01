@@ -79,6 +79,7 @@ test('a video Export is one MP4 with only the Segments', async () => {
   expect(started.json()).toEqual({
     id: expect.any(String),
     type: 'video',
+    videoQuality: 'original',
     createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/),
     segments: [
       { start: 5, end: 15 },
@@ -287,6 +288,83 @@ test('a Source with odd sizes gives an Export that plays everywhere', async () =
 
   const { streams } = await probeExport(app, id, (await exportEnds(app, id)).id);
   expect(streams).toMatchObject([{ width: 160, height: 90, pix_fmt: 'yuv420p' }]);
+});
+
+test.each<[string, number, number, string, number, number]>([
+  ['a large Source', 1920, 1080, '60', 1280, 720],
+  ['an upright Source', 1080, 1920, '30', 720, 1280],
+  ['a small Source', 320, 180, '25', 320, 180],
+])('a light Export of %s has at most 720p and 30 frames per second', async (...size) => {
+  const [, width, height, rate, lightWidth, lightHeight] = size;
+  const path = join(await tempDir(), 'sized.mp4');
+  await run('ffmpeg', [
+    ...['-v', 'error', '-f', 'lavfi', '-i', `testsrc=s=${width}x${height}:r=${rate}:d=1`],
+    ...['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', path],
+  ]);
+  const app = await testApp({ downloader: downloaderOf(path) });
+  const id = await createReadyProject(app);
+
+  const kind: Kind = { type: 'video', videoQuality: 'light' };
+  const started = await postExport(app, id, [{ start: 0, end: 20 }], kind);
+
+  expect(started.json()).toMatchObject(kind);
+  const { streams } = await probeExport(app, id, (await exportEnds(app, id)).id);
+  const frameRate = `${Math.min(30, Number(rate))}/1`;
+  expect(streams).toMatchObject([
+    { width: lightWidth, height: lightHeight, avg_frame_rate: frameRate },
+  ]);
+});
+
+test('a light Export at half the frame rate keeps picture and sound together', async () => {
+  const video = await numberedVideo({ frameRate: '60', pictures: 40, sound: 40 });
+  // Odd lengths, far enough from each other to be cut apart.
+  const segments = [
+    { start: 10, end: 31 },
+    { start: 700, end: 701 },
+    { start: 1400, end: 1433 },
+    { start: 2100, end: 2145 },
+  ];
+  const app = await testApp({ downloader: downloaderOf(video) });
+  const id = await createReadyProject(app);
+
+  await postExport(app, id, segments, { type: 'video', videoQuality: 'light' });
+
+  const made = await exportEnds(app, id);
+  const { file } = await probeExport(app, id, made.id);
+  const frames = framesOf(segments);
+  expect(await numbersIn(file)).toEqual(frames.filter((_frame, index) => index % 2 === 0));
+  for (const [index, time] of (await pictureTimes(file)).sort((a, b) => a - b).entries()) {
+    expect(time).toBeCloseTo(index / 30, 3);
+  }
+  // At this bit rate a level can be read as the next one, but never 5 as 0: a shift would show.
+  for (const [index, level] of (await levelsIn(file, frames.length, 60)).entries()) {
+    expect(Math.abs(level - (frames[index]! % 6))).toBeLessThanOrEqual(1);
+  }
+});
+
+test('a video for WhatsApp can last 15 minutes at most', async () => {
+  const path = join(await tempDir(), 'long.mp4');
+  await run('ffmpeg', [
+    ...['-v', 'error', '-f', 'lavfi', '-i', 'color=s=16x16:r=1:d=902'],
+    ...['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', path],
+  ]);
+  const app = await testApp({ downloader: downloaderOf(path) });
+  const id = await createReadyProject(app);
+  const post = (end: number) =>
+    postExport(app, id, [{ start: 0, end }], { type: 'video', videoQuality: 'whatsapp' });
+
+  const refused = await post(901);
+
+  expect(refused.statusCode).toBe(400);
+  expect(refused.json()).toMatchObject({
+    message: 'A video for WhatsApp can last 15 minutes at most',
+  });
+  expect(await listExports(app, id)).toEqual([]);
+  expect((await post(900)).statusCode).toBe(201);
+  expect(await exportEnds(app, id)).toMatchObject({
+    videoQuality: 'whatsapp',
+    state: { status: 'ready' },
+  });
 });
 
 test('an audio Export is one MP3 with only the sound of the Segments', async () => {
@@ -509,8 +587,8 @@ test('Exports saved by the first versions are still listed, and can be retried',
   const after = await testApp({ dataDir });
 
   expect(await listExports(after, id)).toMatchObject([
-    { id: 'failed', type: 'video', state: { status: 'failed' } },
-    { id: 'done', type: 'video', state: { status: 'ready', duration: 1, size: 7 } },
+    { id: 'failed', type: 'video', videoQuality: 'original', state: { status: 'failed' } },
+    { id: 'done', type: 'video', videoQuality: 'original', state: { status: 'ready', duration: 1, size: 7 } },
   ]);
   const file = await after.inject(fileUrl(id, 'done'));
   expect(file.payload).toBe('a video');

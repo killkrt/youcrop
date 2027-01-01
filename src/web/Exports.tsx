@@ -7,7 +7,12 @@ import { cancelExport, createExport, deleteExport, exportFileUrl, retryExport } 
 import { DeleteButton } from './DeleteButton.tsx';
 import { ExportPlayer } from './ExportPlayer.tsx';
 import { Icon } from './Icon.tsx';
-import { type FormSettings, NewExportForm, TYPE_NAMES } from './NewExportForm.tsx';
+import {
+  type FormSettings,
+  NewExportForm,
+  QUALITY_NAMES,
+  TYPE_NAMES,
+} from './NewExportForm.tsx';
 import type { Playback } from './playback.ts';
 import { formatSize } from './size-format.ts';
 import { formatTime } from './time-format.ts';
@@ -28,17 +33,23 @@ export interface ExportsProps {
 export function Exports(props: ExportsProps) {
   const { projectId, media, playback, segments, onRestoreSegments } = props;
   const { exports, error, reload } = useExports(projectId);
-  const [settings, setSettings] = useState<FormSettings>({ type: 'video', gifSize: 'medium' });
+  const [settings, setSettings] = useState<FormSettings>({
+    type: 'video',
+    gifSize: 'medium',
+    videoQuality: 'original',
+  });
   /** The id of the Export being watched, one at a time. */
   const [watched, setWatched] = useState<string | null>(null);
 
   const isInUse = (item: Export) =>
     item.type === settings.type &&
     (item.type !== 'gif' || item.gifSize === settings.gifSize) &&
+    (item.type !== 'video' || item.videoQuality === settings.videoQuality) &&
     sameSegments(item.segments, segments);
-  const restore = ({ type, gifSize = settings.gifSize, segments }: Export) => {
-    setSettings({ type, gifSize });
-    onRestoreSegments(segments);
+  const restore = (item: Export) => {
+    const { type, gifSize = settings.gifSize, videoQuality = settings.videoQuality } = item;
+    setSettings({ type, gifSize, videoQuality });
+    onRestoreSegments(item.segments);
   };
 
   return (
@@ -102,6 +113,15 @@ export function Exports(props: ExportsProps) {
   );
 }
 
+/** An original video is just a video: only the other qualities are named. */
+function nameOf({ type, gifSize, videoQuality }: Export): string {
+  if (gifSize) return `${TYPE_NAMES[type]} (${gifSize})`;
+  if (videoQuality && videoQuality !== 'original') {
+    return `${TYPE_NAMES[type]}, ${QUALITY_NAMES[videoQuality]}`;
+  }
+  return TYPE_NAMES[type];
+}
+
 interface ExportViewProps {
   projectId: string;
   item: Export;
@@ -110,8 +130,8 @@ interface ExportViewProps {
 }
 
 function ExportView({ projectId, item, onChanged }: ExportViewProps) {
-  const { id, type, gifSize, createdAt, state } = item;
-  const name = gifSize ? `${TYPE_NAMES[type]} (${gifSize})` : TYPE_NAMES[type];
+  const { id, createdAt, state } = item;
+  const name = nameOf(item);
   const date = new Date(createdAt).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
 
   const cancelButton = (

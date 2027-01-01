@@ -111,19 +111,42 @@ The table `shortcuts` in `ProjectEditor.tsx` holds every shortcut of the page: a
 ## Exports
 
 - An Export keeps its own copy of the Segments, sent by the page when the user asks for it. Later changes do not touch it, and a retry uses the same ones.
-- "Restore" puts the Segments, the type and the GIF size of an Export back on the page, in place of the ones there. It is one `change`, so Undo brings back the Segments of before. The button says "In use" while the page already matches that Export.
+- "Restore" puts the Segments, the type and the GIF size or video quality of an Export back on the page, in place of the ones there. It is one `change`, so Undo brings back the Segments of before. The button says "In use" while the page already matches that Export.
 - "Play" shows the finished file itself, under its line in the list (`src/web/ExportPlayer.tsx`). It is not a Preview, which plays the Source. One Export is open at a time, and it never plays together with the Source.
 - `src/server/export-jobs.ts` runs the jobs and `src/server/cut.ts` calls ffmpeg. A new type of Export needs an `ExportFormat` in `src/server/formats.ts`, its name in `ExportType` and in the schema of `src/server/exports.ts`, and its place in the page (`src/web/NewExportForm.tsx`).
-- A video has one picture for each frame of the Segments: the one the player shows in the middle of that frame. A Source with a variable frame rate therefore gives an Export with a steady one, the Source's average.
+- An original video has one picture for each frame of the Segments: the one the player shows in the middle of that frame. A Source with a variable frame rate therefore gives an Export with a steady one, the Source's average.
 - ffmpeg runs several times: Segments close to each other are cut together into a piece, pictures and sound apart, and a last run joins the pieces. Long gaps are jumped over, not decoded.
 - Sound is always stereo at 48 kHz. The comments in `cut.ts` name the ffmpeg 9.1 bugs it works around: try the tests again after an ffmpeg upgrade.
 - The tests in `exports.test.ts` use a video whose pictures show their own number and whose sound changes level at each frame, so they check exactly what is kept.
 
 | Type | File |
 | --- | --- |
-| Video | MP4: H.264 at the size of the Source, AAC at 192 kbit/s |
+| Video, Original | MP4: H.264 at the size of the Source, AAC at 192 kbit/s |
+| Video, Light | MP4: H.264 within 1280x720 (or 720x1280) at about 30 frames per second, AAC at 128 kbit/s |
+| Video, WhatsApp | The same as Light, but never above 16 MB. Refused above 15 minutes |
 | Audio | MP3 at 192 kbit/s. Refused when the Source has no sound |
 | GIF | 320 (small), 480 (medium) or 640 (large) pixels wide, no sound, plays forever |
+
+### Light and WhatsApp videos
+
+The rules are in `src/shared/video-quality.ts`, the encoding in `src/server/formats.ts`.
+
+- **Never enlarged**: a smaller Source keeps its own size, and one up to about 44 frames per second keeps its frame rate. Above that the video takes one frame every 2, 3 and so on, whichever brings it nearest to 30.
+- **WhatsApp limit**: 16 MB, chosen by the user. It is the old limit of WhatsApp: today's seems to be 64 MB or more, but a small file is quick to send. To change it, edit `WHATSAPP_MAX_BYTES`, and the two durations next to it.
+- **How it fits**: the light video is made first. If it is below the limit, that is the result. If not, it is encoded again in two runs, at the bit rate that fills the limit. The file is then measured: if it is still too heavy, it is made again with fewer bits.
+- **Smaller pictures**: with few bits, small pictures look better than large ones full of blocks. The size follows from how many bits the light video took, so from what it shows, and its smaller side is never below 240 pixels.
+- **Duration**: above 3 minutes the page warns that quality may drop.
+
+Perceived quality (VMAF, from 0 to 100) of three sample clips of 10 seconds, by height. The height that youcrop chooses is in the third column:
+
+| Clip | Bit rate of the pictures | Chosen | 720 | 540 | 432 | 360 | 240 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Cartoon | 1000 kbit/s | 551 | 76 | 76 | 73 | 69 | 57 |
+| Cartoon | 200 kbit/s | 240 | 25 | 35 | 39 | 39 | 34 |
+| Jellyfish, much movement | 1000 kbit/s | 600 | 73 | 77 | 79 | 79 | 77 |
+| Jellyfish, much movement | 200 kbit/s | 240 | 17 | 24 | 28 | 31 | 36 |
+| Animated film | 1000 kbit/s | 720 | 97 | 95 | 94 | 92 | 85 |
+| Animated film | 200 kbit/s | 293 | 50 | 59 | 63 | 64 | 62 |
 
 ### MP3
 

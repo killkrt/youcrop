@@ -42,8 +42,11 @@ export interface Joining {
   media: Media;
   /** How many frames the Segments have in all. */
   frames: number;
-  /** Runs ffmpeg. */
-  run(args: string[]): Promise<void>;
+  /**
+   * Runs ffmpeg. When joining takes several long runs, `part` tells which part
+   * of the work this one is, from 0 to 1: without it, all.
+   */
+  run(args: string[], part?: readonly [from: number, to: number]): Promise<void>;
 }
 
 export interface CutRequest {
@@ -63,8 +66,9 @@ export interface CutRequest {
  * Joins the Segments into one new file in `workDir` and returns its path.
  *
  * Its pictures are taken from the frames of the Segments, all or one every
- * `frameStep`: for each, the one the player shows in the middle of it. So it holds what the user saw, also when
- * the Source has a variable frame rate or its sound outlasts its pictures.
+ * `frameStep`: for each, the one the player shows in the middle of it. So it
+ * holds what the user saw, also when the Source has a variable frame rate or
+ * its sound outlasts its pictures.
  */
 export async function cutTogether(request: CutRequest): Promise<string> {
   const { media, format, workDir, onProgress } = request;
@@ -76,19 +80,26 @@ export async function cutTogether(request: CutRequest): Promise<string> {
   const totalWork = (sum(tracks.map(({ effort }) => effort)) + format.joinEffort) * totalFrames;
   let workDone = 0;
   /** Tells the progress of a step from the seconds it has written so far. */
-  const progressOf = (frames: number, effort: number) => (seconds: number) =>
-    onProgress((workDone + Math.min(seconds * media.frameRate, frames) * effort) / totalWork);
+  const progressOf =
+    (frames: number, effort: number, [from, to]: readonly [number, number] = [0, 1]) =>
+    (seconds: number) => {
+      const done = from * frames + (to - from) * Math.min(seconds * media.frameRate, frames);
+      onProgress((workDone + done * effort) / totalWork);
+    };
 
   const inputs: string[] = [];
   for (const track of tracks) {
     let list = 'ffconcat version 1.0\n';
     for (const [index, piece] of pieces.entries()) {
+      const { frameStep } = track;
+      const taken = Math.ceil((piece.frames - firstTaken(piece, frameStep)) / frameStep);
       // So short that no frame is taken from it.
-      if (firstTaken(piece, track.frameStep) >= piece.frames) continue;
+      if (taken <= 0) continue;
       const name = `${track.name}-${index}.mov`;
       await cutPiece(request, piece, track, name, progressOf(piece.frames, track.effort));
       workDone += piece.frames * track.effort;
-      list += `file ${name}\nduration ${timeOf(media, piece.frames).toFixed(6)}\n`;
+      // Each frame taken lasts a whole step, also when the piece ends before: the rhythm stays even.
+      list += `file ${name}\nduration ${timeOf(media, taken * frameStep).toFixed(6)}\n`;
     }
     const listFile = join(workDir, `${track.name}.txt`);
     await writeFile(listFile, list);
@@ -96,7 +107,6 @@ export async function cutTogether(request: CutRequest): Promise<string> {
   }
 
   const file = join(workDir, `joined.${format.extension}`);
-  const onTime = progressOf(totalFrames, format.joinEffort);
   await format.join({
     inputs,
     // The pieces' sound is exact to the sample: put it end to end, whatever their clocks say.
@@ -105,7 +115,8 @@ export async function cutTogether(request: CutRequest): Promise<string> {
     workDir,
     media,
     frames: totalFrames,
-    run: (args) => runFfmpeg(request, args, onTime),
+    run: (args, part) =>
+      runFfmpeg(request, args, progressOf(totalFrames, format.joinEffort, part)),
   });
   return file;
 }
@@ -233,12 +244,13 @@ function pictureGraph(piece: Piece, media: Media, format: PictureFormat): string
       `fps=${rate}:start_time=${timeOf(media, start).toFixed(6)}:round=near`,
       `trim=end_pts=${end}`,
       `select='${isKept(segments)}'`,
-      // The clock ticks once per frame already: no division, which could round down.
-      'setpts=N',
-      `fps=${rate}`,
       ...(frameStep > 1
         ? [`select='eq(mod(n,${frameStep}),${firstTaken(piece, frameStep)})'`]
         : []),
+      // The clock ticks once per frame taken: no division, which could round down.
+      `settb=${seconds * frameStep}/${frames}`,
+      'setpts=N',
+      `fps=${frames}/${seconds * frameStep}`,
       `${filter}[out]`,
     ].join(','),
   ];

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { extname, join, parse } from 'node:path';
-import type { ExportType, GifSize } from '../shared/exports.ts';
+import type { ExportType, GifSize, VideoQuality } from '../shared/exports.ts';
 import type { Media, Quality } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
 import { sum } from '../shared/sum.ts';
@@ -34,6 +34,8 @@ export interface StoredExport extends StoredEnd {
   type: ExportType;
   /** Only a GIF has it. */
   gifSize?: GifSize;
+  /** Only a video has it, and not one from the first versions, which is an original one. */
+  videoQuality?: VideoQuality;
   createdAt: string;
   /** The Project's Segments when the user asked for the Export. */
   segments: readonly Segment[];

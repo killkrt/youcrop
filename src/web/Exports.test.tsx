@@ -13,7 +13,7 @@ afterEach(() => void vi.restoreAllMocks());
 const exportWith = (
   id: string,
   state: ExportState,
-  kind: ExportSettings = { type: 'video' },
+  kind: ExportSettings = { type: 'video', videoQuality: 'original' },
   segments: Segment[] = [{ start: 10, end: 20 }],
 ): Export => ({ id, ...kind, createdAt: '2026-12-30T10:00:00.000Z', segments, state });
 
@@ -122,14 +122,63 @@ test('the list tells what each Export is', async () => {
     exportWith('e4', ready, { type: 'gif', gifSize: 'small' }),
     exportWith('e3', { status: 'waiting' }, { type: 'gif', gifSize: 'large' }),
     exportWith('e2', ready, { type: 'audio' }),
-    exportWith('e1', ready),
+    exportWith('e1', ready, { type: 'video', videoQuality: 'whatsapp' }),
+    exportWith('e0', ready),
   ]);
 
-  await waitFor(() => expect(listed()).toHaveLength(4));
-  const names = ['GIF (small)', 'GIF (large)', 'Audio (MP3)', 'Video (MP4)'];
+  await waitFor(() => expect(listed()).toHaveLength(5));
+  const names = [
+    'GIF (small)',
+    'GIF (large)',
+    'Audio (MP3)',
+    'Video (MP4), WhatsApp',
+    'Video (MP4)',
+  ];
   for (const [index, name] of names.entries()) {
     expect(listed()[index]).toHaveTextContent(new RegExp(`^${RegExp.escape(name)} ·`));
   }
+});
+
+test('the user chooses the quality of a video', async () => {
+  const server = await openProject([]);
+  const segments = [{ start: 10, end: 20 }];
+  const quality = screen.getByLabelText('Quality');
+  expect(quality).toHaveDisplayValue('Original (as the Source)');
+
+  await choose('Quality', 'Light (up to 720p, 30 FPS)');
+  await click('Export');
+  await choose('Quality', 'WhatsApp (up to 16 MB)');
+  await click('Export');
+
+  await waitFor(() =>
+    expect(server.created).toEqual([
+      { type: 'video', videoQuality: 'light', segments },
+      { type: 'video', videoQuality: 'whatsapp', segments },
+    ]),
+  );
+  await choose('Export as', 'GIF');
+  expect(screen.queryByLabelText('Quality')).not.toBeInTheDocument();
+});
+
+test('a long video for WhatsApp comes with a warning, and above 15 minutes it is refused', async () => {
+  // 25 frames per second: the first Segment lasts 200 seconds, both last 920.
+  await openProject([], {
+    segments: [
+      { start: 0, end: 5000 },
+      { start: 6000, end: 24_000 },
+    ],
+    media: { duration: 1000 },
+  });
+  expect(screen.queryByText(/for WhatsApp can last/)).not.toBeInTheDocument();
+
+  await choose('Quality', 'WhatsApp (up to 16 MB)');
+
+  expect(screen.getByText(/for WhatsApp can last 15 minutes at most/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled();
+  await click('Delete Segment 2');
+  expect(screen.queryByText(/for WhatsApp can last/)).not.toBeInTheDocument();
+  expect(screen.getByText(/it may look less sharp/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Export' })).toBeEnabled();
 });
 
 test('a GIF longer than 30 seconds comes with a warning, and can be made all the same', async () => {
@@ -194,7 +243,9 @@ test('an Export right after a change uses the Segments on the page, saved or not
   await click('Export');
 
   await waitFor(() =>
-    expect(server.created).toEqual([{ type: 'video', segments: [{ start: 10, end: 20 }] }]),
+    expect(server.created).toEqual([
+      { type: 'video', videoQuality: 'original', segments: [{ start: 10, end: 20 }] },
+    ]),
   );
   saving.resolve({ segments: [] });
 });
@@ -326,6 +377,15 @@ test('an Export with other settings can be restored even when the Segments are t
   expect(screen.getByLabelText('Export as')).toHaveDisplayValue('Audio (MP3)');
   expect(within(listed()[0]!).getByRole('button', { name: 'In use' })).toBeDisabled();
   expect(within(listed()[1]!).getByRole('button', { name: 'Restore' })).toBeEnabled();
+});
+
+test('an Export gives back the quality of its video', async () => {
+  await openProject([exportWith('e1', ready, { type: 'video', videoQuality: 'light' })]);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+
+  expect(screen.getByLabelText('Quality')).toHaveDisplayValue(/^Light/);
+  expect(screen.getByRole('button', { name: 'In use' })).toBeDisabled();
 });
 
 test('a finished Export can be played on the page, one at a time', async () => {

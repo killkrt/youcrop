@@ -6,6 +6,7 @@ A self-hosted web app that cuts videos. Paste a link or upload a file, mark the 
 - **Takes your own files too**, such as MP4, MOV, MKV, WebM or AVI. What browsers cannot play is converted.
 - **Cuts to the exact frame.** Drag the edges on the timeline, type a time, or step frame by frame. Every change can be undone.
 - **Shows the result first.** Preview plays only the parts you keep.
+- **Makes videos that are easy to send.** Keep the original quality, make a lighter file, or one for WhatsApp that always stays within 16 MB.
 - **Remembers your work.** Projects, videos and exports stay on your server until you delete them.
 - **One Docker image**, with everything it needs inside. No database.
 

@@ -1,26 +1,130 @@
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ExportType, GifSize } from '../shared/exports.ts';
+import type { ExportSettings, GifSize, VideoQuality } from '../shared/exports.ts';
 import { timeOf } from '../shared/frames.ts';
 import { GIF_WIDTHS, gifFrameStep } from '../shared/gif.ts';
-import { EVEN_SIZE, type ExportFormat } from './cut.ts';
+import type { Media } from '../shared/project.ts';
+import {
+  lightFrameStep,
+  lightSize,
+  scaledSize,
+  WHATSAPP_MAX_BYTES,
+} from '../shared/video-quality.ts';
+import { EVEN_SIZE, type ExportFormat, type PictureFormat } from './cut.ts';
 
-const MP4: ExportFormat = {
-  extension: 'mp4',
-  // The pixel format is the only one that plays everywhere.
-  pictures: {
+/** The pixel format is the only one that plays everywhere. */
+const H264 = ['-c:v', 'libx264', '-pix_fmt', 'yuv420p'];
+/** The index goes first, so that a browser can play the file while it loads. */
+const MP4_FILE = ['-movflags', '+faststart', '-f', 'mp4'];
+
+/** An MP4 whose pieces have the pictures it needs already: joining copies them. */
+function mp4Of(pictures: PictureFormat, soundRate: string): ExportFormat {
+  return {
+    extension: 'mp4',
+    pictures,
+    hasSound: true,
+    joinEffort: 0,
+    join: ({ run, inputs, soundArgs, file }) =>
+      run([
+        ...[...inputs, ...soundArgs, '-c:v', 'copy', '-c:a', 'aac', '-b:a', soundRate],
+        ...[...MP4_FILE, file],
+      ]),
+  };
+}
+
+const ORIGINAL = mp4Of(
+  {
     frameStep: 1,
     filter: EVEN_SIZE,
-    args: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'],
+    args: [...H264, '-preset', 'veryfast', '-crf', '20'],
   },
-  hasSound: true,
-  joinEffort: 0,
-  join: ({ run, inputs, soundArgs, file }) =>
-    run([
-      ...[...inputs, ...soundArgs, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k'],
-      // The index goes first, so that a browser can play the file while it loads.
-      ...['-movflags', '+faststart', '-f', 'mp4', file],
-    ]),
-};
+  '192k',
+);
+
+const LIGHT_SOUND_RATE = 128_000;
+
+function lightOf(media: Media): ExportFormat {
+  const { width, height } = lightSize(media);
+  const isSmaller = width < media.width - 1 || height < media.height - 1;
+  return mp4Of(
+    {
+      frameStep: lightFrameStep(media.frameRate),
+      filter: isSmaller ? `scale=${width}:${height}:flags=lanczos` : EVEN_SIZE,
+      args: [...H264, '-preset', 'medium', '-crf', '24'],
+    },
+    String(LIGHT_SOUND_RATE),
+  );
+}
+
+/** What an MP4 adds to pictures and sound, in bits per second: where each frame is. */
+const MP4_OVERHEAD = 6_000;
+/** Shorter than this, in pixels, the smaller side of a picture shows too little. */
+const SMALLEST_SIDE = 240;
+/** How many times to try: the first is nearly always enough. */
+const TRIES = 3;
+
+/**
+ * A light video that weighs `maxBytes` at most. How much a video weighs depends
+ * on what it shows, so the light one is made first: if it is too heavy, it is
+ * encoded again to the measure of the limit, with smaller pictures where the
+ * same size would look worse.
+ */
+export function limitedOf(media: Media, maxBytes: number): ExportFormat {
+  const light = lightOf(media);
+  return {
+    ...light,
+    // Measured: the two runs together take about as long as cutting.
+    joinEffort: 1,
+    join: async (joining) => {
+      const { run, inputs, soundArgs, file, workDir, frames } = joining;
+      await light.join({ ...joining, run: (args) => run(args, [0, 0]) });
+      const { size: lightBytes } = await stat(file);
+      if (lightBytes <= maxBytes) return;
+
+      // All in bits per second. A little below the limit, which is never to be passed.
+      const perSecond = (bytes: number) => (bytes * 8) / timeOf(media, frames);
+      const total = perSecond(maxBytes * 0.98) - MP4_OVERHEAD;
+      const hasSound = soundArgs.length > 0;
+      const soundRate = hasSound
+        ? Math.round(Math.min(LIGHT_SOUND_RATE, Math.max(48_000, total * 0.2)))
+        : 0;
+      let pictureRate = total - soundRate;
+
+      const lightRate = perSecond(lightBytes) - (hasSound ? LIGHT_SOUND_RATE : 0);
+      const size = lightSize(media);
+      // At half the bits, pictures of the same size still look well. Below that they
+      // shrink; the bits that a picture needs grow a little slower than its pixels.
+      const scale = Math.min(
+        1,
+        Math.max(
+          ((2 * pictureRate) / lightRate) ** (2 / 3),
+          SMALLEST_SIDE / Math.min(size.width, size.height),
+        ),
+      );
+      const { width, height } = scaledSize(size, scale);
+      // The first run measures the pictures, so that the second spends the bits where they are needed.
+      const encode = (pass: number) => [
+        ...['-vf', `scale=${width}:${height}:flags=lanczos`, ...H264, '-preset', 'medium'],
+        ...['-b:v', String(Math.round(pictureRate))],
+        ...['-pass', String(pass), '-passlogfile', join(workDir, 'passes')],
+      ];
+      if (pictureRate > 0) await run([...inputs, ...encode(1), '-an', '-f', 'null', '-'], [0, 0.4]);
+      for (let tried = 1; tried <= TRIES && pictureRate > 0; tried += 1) {
+        await run(
+          [
+            ...[...inputs, ...soundArgs, ...encode(2), '-c:a', 'aac', '-b:a', String(soundRate)],
+            ...[...MP4_FILE, file],
+          ],
+          tried === 1 ? [0.4, 1] : [1, 1],
+        );
+        const { size: bytes } = await stat(file);
+        if (bytes <= maxBytes) return;
+        pictureRate -= perSecond(bytes - maxBytes * 0.97);
+      }
+      throw new Error(`The video does not fit in ${maxBytes / 1e6} MB: make it shorter`);
+    },
+  };
+}
 
 const MP3: ExportFormat = {
   extension: 'mp3',
@@ -78,18 +182,29 @@ function gifOf(size: GifSize, frameRate: number): ExportFormat {
   };
 }
 
-/** How to write an Export of a Source with this frame rate. */
+function videoOf(quality: VideoQuality, media: Media): ExportFormat {
+  switch (quality) {
+    case 'original':
+      return ORIGINAL;
+    case 'light':
+      return lightOf(media);
+    case 'whatsapp':
+      return limitedOf(media, WHATSAPP_MAX_BYTES);
+  }
+}
+
+/** How to write an Export of this Source. */
 export function formatOf(
-  { type, gifSize = 'medium' }: { type: ExportType; gifSize?: GifSize },
-  { frameRate }: { frameRate: number },
+  { type, gifSize = 'medium', videoQuality = 'original' }: ExportSettings,
+  media: Media,
 ): ExportFormat {
   // No default: a new type without a format here is a type error.
   switch (type) {
     case 'video':
-      return MP4;
+      return videoOf(videoQuality, media);
     case 'audio':
       return MP3;
     case 'gif':
-      return gifOf(gifSize, frameRate);
+      return gifOf(gifSize, media.frameRate);
   }
 }
