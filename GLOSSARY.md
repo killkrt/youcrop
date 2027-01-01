@@ -1,6 +1,6 @@
 # youcrop
 
-A personal web app for cutting a video taken from a link and exporting the result as video, audio, or GIF.
+A personal web app for cutting a video, taken from a link or uploaded as a file, and exporting the result as video, audio, or GIF.
 
 ## Language
 
@@ -9,7 +9,7 @@ One saved piece of work: a single Source, the Segments marked on it, and the Exp
 _Avoid_: Session, job, edit
 
 **Source**:
-The original video a Project is built from, identified by its link and stored as a server-side copy at a chosen quality.
+The original video a Project is built from: either found at a link and downloaded at a chosen quality, or uploaded by the user as a file. The server keeps a copy of it that browsers can play.
 _Avoid_: Input, original, clip
 
 **Segment**:

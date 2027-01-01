@@ -79,7 +79,7 @@ A personal web app. I paste a link, the server downloads the video, I watch it i
 ## Out of scope
 
 - Login, multiple users, sharing.
-- Uploading local files.
+- Uploading local files. (Added later: see `.scratch/upload-file/issues/01-upload-a-video-file.md`.)
 - Phone and tablet layouts.
 - Timeline thumbnails and audio waveform.
 - Fast, non-re-encoded Exports and fine Export controls (bitrate, frame rate, other formats).

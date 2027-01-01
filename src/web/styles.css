@@ -264,6 +264,28 @@ select {
   width: 100%;
 }
 
+input[type='file'] {
+  padding: 0.35rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+input::file-selector-button {
+  min-height: 1.8rem;
+  margin-right: 0.75rem;
+  padding: 0 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+input:hover::file-selector-button {
+  background: var(--control-hover);
+}
+
 .inline-field {
   display: inline-flex;
   align-items: center;

@@ -12,6 +12,7 @@ import { ProjectStore } from './project-store.ts';
 import { projectRoutes } from './projects.ts';
 import { segmentRoutes } from './segments.ts';
 import { SourceDownloads } from './source-downloads.ts';
+import { Uploads } from './uploads.ts';
 import { WorkDirs } from './work-dirs.ts';
 import { readYtDlpVersion } from './yt-dlp-program.ts';
 
@@ -38,6 +39,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   const downloadQueue = new Jobs();
   const exportQueue = new Jobs();
   const links = new LinkLookup(downloader, workDirs);
+  const uploads = new Uploads({ ffprobePath, projects, workDirs });
   const downloads = new SourceDownloads({
     downloader,
     ffmpegPath,
@@ -71,7 +73,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   linkRoutes(app, { links, projects });
-  projectRoutes(app, { downloads, exportJobs, links, projects });
+  projectRoutes(app, { downloads, exportJobs, links, projects, uploads });
   segmentRoutes(app, projects);
   exportRoutes(app, exportJobs);
 

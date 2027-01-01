@@ -58,12 +58,13 @@ const PROJECTS: Followed<ListedProject[]> = {
 };
 
 /** The duration of the Source, or why there is none yet. */
-function sourceLabel({ source: { copy } }: ListedProject): string {
+function sourceLabel({ source: { copy, link } }: ListedProject): string {
+  // Nothing to download when the user uploaded the file.
+  const uploaded = link === null;
   if (copy.status === 'ready') return formatDuration(copy.media.duration);
-  if (copy.status === 'failed') return 'Download failed';
-  if (copy.status === 'cancelled') return 'Download cancelled';
-  if (copy.status === 'waiting') return 'Waiting to download';
-  return copy.progress === null
-    ? 'Downloading…'
-    : `Downloading: ${Math.floor(copy.progress * 100)}%`;
+  if (copy.status === 'failed') return uploaded ? 'Preparation failed' : 'Download failed';
+  if (copy.status === 'cancelled') return uploaded ? 'Preparation cancelled' : 'Download cancelled';
+  if (copy.status === 'waiting') return uploaded ? 'Waiting to be prepared' : 'Waiting to download';
+  const label = uploaded ? 'Preparing' : 'Downloading';
+  return copy.progress === null ? `${label}…` : `${label}: ${Math.floor(copy.progress * 100)}%`;
 }

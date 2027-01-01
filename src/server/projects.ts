@@ -5,16 +5,18 @@ import { type LinkLookup, linkSchema } from './links.ts';
 import type { ProjectStore, StoredProject } from './project-store.ts';
 import type { ExportJobs } from './export-jobs.ts';
 import type { SourceDownloads } from './source-downloads.ts';
+import type { Uploads } from './uploads.ts';
 
 export interface ProjectRoutesOptions {
   downloads: SourceDownloads;
   exportJobs: ExportJobs;
   links: LinkLookup;
   projects: ProjectStore;
+  uploads: Uploads;
 }
 
 export function projectRoutes(app: FastifyInstance, options: ProjectRoutesOptions): void {
-  const { downloads, exportJobs, links, projects } = options;
+  const { downloads, exportJobs, links, projects, uploads } = options;
 
   // The Exports have their own route: a page asks for them over and over while one runs.
   const toProject = (
@@ -50,6 +52,30 @@ export function projectRoutes(app: FastifyInstance, options: ProjectRoutesOption
       return toProject(project);
     },
   );
+
+  // In a scope of its own: only this route takes a file, and nothing else.
+  app.register(async (scope) => {
+    scope.removeAllContentTypeParsers();
+    // Left unread: the file goes to the disk as it comes, and never has to fit in memory.
+    scope.addContentTypeParser('application/octet-stream', (_request, _content, done) => done(null));
+    const querystring = {
+      type: 'object',
+      required: ['name'],
+      properties: { name: { type: 'string', maxLength: 1024 } },
+    };
+
+    /** The body is the file itself, `name` the one it has on the user's computer. */
+    scope.post<{ Querystring: { name: string } }>(
+      '/api/projects/upload',
+      { schema: { querystring } },
+      async (request, reply): Promise<Project> => {
+        const project = await uploads.receive(request.query.name, request.raw);
+        downloads.start(project);
+        reply.code(201);
+        return toProject(project);
+      },
+    );
+  });
 
   app.get('/api/projects', async (): Promise<ListedProject[]> => {
     const before = downloads.states();

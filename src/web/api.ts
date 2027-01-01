@@ -32,6 +32,33 @@ export function createProject(project: NewProject): Promise<Project> {
   return request('POST', '/api/projects', project);
 }
 
+/**
+ * Creates a Project from a file of the user. Not with `fetch`, which does not
+ * tell how much it has sent. Progress goes from 0 to 1.
+ */
+export function uploadVideo(
+  file: File,
+  { signal, onProgress }: { signal: AbortSignal; onProgress(progress: number): void },
+): Promise<Project> {
+  return new Promise((resolve, reject) => {
+    const sending = new XMLHttpRequest();
+    sending.open('POST', `/api/projects/upload?name=${encodeURIComponent(file.name)}`);
+    sending.setRequestHeader('content-type', 'application/octet-stream');
+    sending.upload.onprogress = ({ loaded, total }) => total > 0 && onProgress(loaded / total);
+    sending.onload = () => {
+      const { status, responseText } = sending;
+      if (status === 201) resolve(JSON.parse(responseText));
+      // youcrop has no limit: this comes from a proxy in front of it.
+      else if (status === 413) reject(new ServerError(status, 'A proxy refuses files this large'));
+      else reject(errorFrom(status, parseJson(responseText)));
+    };
+    sending.onerror = () => reject(new Error('The upload was cut off'));
+    sending.onabort = () => reject(signal.reason);
+    signal.addEventListener('abort', () => sending.abort());
+    sending.send(file);
+  });
+}
+
 export function fetchProject(id: string): Promise<Project> {
   return request('GET', projectUrl(id));
 }
@@ -122,8 +149,19 @@ async function request<T>(
   // 204: done, with nothing to say.
   if (response.status === 204) return undefined as T;
   if (response.ok) return response.json();
+  throw errorFrom(response.status, parseJson(await response.text()));
+}
+
+function errorFrom(status: number, answer: { message?: unknown } | null): Error {
   // Something in front of the server may answer without its JSON.
-  const { message } = await response.json().catch(() => ({}));
-  if (typeof message !== 'string') throw new Error(`The server answered ${response.status}`);
-  throw new ServerError(response.status, message);
+  if (typeof answer?.message !== 'string') return new Error(`The server answered ${status}`);
+  return new ServerError(status, answer.message);
+}
+
+function parseJson(text: string) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }

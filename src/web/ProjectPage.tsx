@@ -30,9 +30,9 @@ interface SourceViewProps {
 }
 
 function SourceView({ project, onCancel, onRetry }: SourceViewProps) {
-  const { copy } = project.source;
+  const { copy, link } = project.source;
   if (copy.status === 'ready') return <ProjectEditor project={project} media={copy.media} />;
-  return <SourceDownload copy={copy} onCancel={onCancel} onRetry={onRetry} />;
+  return <SourceDownload copy={copy} link={link} onCancel={onCancel} onRetry={onRetry} />;
 }
 
 const PROJECT: Followed<Project> = {

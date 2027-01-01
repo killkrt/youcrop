@@ -22,7 +22,8 @@ export interface StoredProject {
 }
 
 export interface StoredSource extends StoredEnd {
-  link: string;
+  /** Null when the user uploaded the file. */
+  link: string | null;
   quality: Quality;
   /** Facts about the Source copy, or null until there is one. */
   media: Media | null;
@@ -42,6 +43,7 @@ export interface StoredExport extends StoredEnd {
 
 const DATA_FILE = 'project.json';
 const SOURCE_FILE = 'source.mp4';
+const UPLOAD_FILE = 'upload';
 const THUMBNAIL_FILE = 'thumbnail.jpg';
 const EXPORTS_FOLDER = 'exports';
 
@@ -56,7 +58,11 @@ export class ProjectStore {
     this.#workDirs = workDirs;
   }
 
-  async create(video: { title: string; link: string; quality: Quality }): Promise<StoredProject> {
+  /** Pass the file that the user uploaded, if the video comes from there: it moves into the Project. */
+  async create(
+    video: { title: string; link: string | null; quality: Quality },
+    upload?: string,
+  ): Promise<StoredProject> {
     const project: StoredProject = {
       id: randomUUID(),
       title: video.title,
@@ -65,8 +71,16 @@ export class ProjectStore {
       segments: [],
       exports: [],
     };
-    await mkdir(this.folder(project.id), { recursive: true });
-    await this.#write(project);
+    const folder = this.folder(project.id);
+    await mkdir(folder, { recursive: true });
+    try {
+      if (upload !== undefined) await rename(upload, join(folder, UPLOAD_FILE));
+      await this.#write(project);
+    } catch (error) {
+      // Without a data file nobody would ever find it, or the space it takes.
+      await rm(folder, { recursive: true, force: true });
+      throw error;
+    }
     return project;
   }
 
@@ -135,6 +149,8 @@ export class ProjectStore {
       ...project,
       source: { ...project.source, media, error: null, cancelled: false },
     }));
+    // Only now: until the copy is recorded, a retry starts from the uploaded file.
+    await this.#removeUpload(id);
   }
 
   updateSource(id: string, change: (source: StoredSource) => StoredSource): Promise<StoredProject> {
@@ -181,11 +197,13 @@ export class ProjectStore {
   }
 
   /**
-   * Removes the files of Exports that no data file knows: a server killed right
-   * after moving one in has not recorded it. Call it before any job starts.
+   * Removes what a server killed at the wrong moment left in the Projects: the
+   * files of Exports that no data file knows, moved in but not recorded, and
+   * uploaded files that already have their Source copy. Call it before any job starts.
    */
   async removeUnrecordedFiles(): Promise<void> {
-    for (const { id, exports } of await this.list()) {
+    for (const { id, source, exports } of await this.list()) {
+      if (source.media !== null) await this.#removeUpload(id);
       const folder = this.exportsFolder(id);
       const recorded = exports.map(({ file }) => file?.name);
       const names = await readdir(folder).catch((): string[] => []);
@@ -234,6 +252,11 @@ export class ProjectStore {
     return { folder: this.folder(id), file: SOURCE_FILE };
   }
 
+  /** The path of the file that the user uploaded. It is there until the Source copy is. */
+  uploadedFile(id: string): string {
+    return join(this.folder(id), UPLOAD_FILE);
+  }
+
   /** The thumbnail's folder and file name. Not every Project has the file. */
   thumbnail(id: string): { folder: string; file: string } {
     return { folder: this.folder(id), file: THUMBNAIL_FILE };
@@ -243,6 +266,13 @@ export class ProjectStore {
   folder(id: string): string {
     if (!isId(id)) throw notFound();
     return join(this.#root, id);
+  }
+
+  /** Only frees space: a Project is fine without, so a failure is only logged. */
+  async #removeUpload(id: string): Promise<void> {
+    await rm(this.uploadedFile(id), { force: true }).catch((error: unknown) =>
+      console.error(`Cannot remove the uploaded file of the Project ${id}:`, error),
+    );
   }
 
   /** The Project, or null when its data file is missing or damaged. */
@@ -282,7 +312,7 @@ function isSound({ title, createdAt, source }: Partial<StoredProject>): boolean 
   return (
     typeof title === 'string' &&
     typeof createdAt === 'string' &&
-    typeof source?.link === 'string' &&
+    (source?.link === null || typeof source?.link === 'string') &&
     (source.media === null || typeof source.media?.duration === 'number')
   );
 }

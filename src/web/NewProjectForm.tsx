@@ -3,13 +3,18 @@ import type { LinkAnswer, LinkedVideo, Quality } from '../shared/project.ts';
 import { createProject, lookUpLink, messageOf } from './api.ts';
 import { Icon } from './Icon.tsx';
 import { navigate } from './navigation.tsx';
+import { VideoUpload } from './VideoUpload.tsx';
 
 /** Long enough not to look up a link while it is being typed. */
 const LOOK_UP_AFTER_MS = 300;
 
-/** From a pasted link to a new Project: look the video up, choose a quality, create. */
+/** What to offer first when choosing a file. Browsers do not count all of these as videos. */
+const VIDEO_FILES = 'video/*,.mkv,.avi,.ts,.mts,.m2ts,.mpg,.vob,.wmv,.flv,.ogv';
+
+/** A new Project, from a file or from a pasted link: look the video up, choose a quality, create. */
 export function NewProjectForm() {
   const [text, setText] = useState('');
+  const [file, setFile] = useState<File | null>(null);
   const [video, setVideo] = useState<LinkAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const link = text.trim();
@@ -33,6 +38,7 @@ export function NewProjectForm() {
     };
   }, [link, isLink]);
 
+  if (file !== null) return <VideoUpload file={file} onCancel={() => setFile(null)} />;
   return (
     <section className="panel">
       <label className="field">
@@ -48,6 +54,16 @@ export function NewProjectForm() {
       {isLink && video === null && error === null && <p>Looking up the video…</p>}
       {error !== null && <p role="alert">{error}</p>}
       {video !== null && <FoundVideo link={link} video={video} />}
+      {link === '' && (
+        <label className="field">
+          Or a video file from this computer
+          <input
+            type="file"
+            accept={VIDEO_FILES}
+            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+          />
+        </label>
+      )}
     </section>
   );
 }

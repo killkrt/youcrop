@@ -39,7 +39,9 @@ export interface Project {
 }
 
 export interface Source {
-  link: string;
+  /** Null when the video is a file that the user uploaded. */
+  link: string | null;
+  /** Null also for an uploaded file, which keeps its own size. */
   quality: Quality;
   copy: SourceCopy;
 }
@@ -47,10 +49,11 @@ export interface Source {
 /** The server's copy of the Source. Only a ready one can be played. */
 export type SourceCopy =
   | {
-      /** Another download is running. */
+      /** Another Source is on its way. */
       status: 'waiting';
     }
   | {
+      /** On its way: being downloaded or, if the user uploaded it, made playable. */
       status: 'downloading';
       /** From 0 to 1, or null while it is not known. */
       progress: number | null;
