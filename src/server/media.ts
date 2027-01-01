@@ -22,6 +22,7 @@ interface ProbeOutput {
     width?: number;
     height?: number;
     avg_frame_rate?: string;
+    side_data_list?: { rotation?: number }[];
   }[];
 }
 
@@ -31,18 +32,22 @@ export async function probeMp4(
   path: string,
 ): Promise<{ media: Media; videoCodec: string }> {
   const { stdout } = await run(ffprobePath, [
-    ...['-v', 'error', '-of', 'json'],
-    ...['-show_entries', 'format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate'],
+    ...['-v', 'error', '-of', 'json', '-show_entries'],
+    'format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate:stream_side_data=rotation',
     // The file comes from another site: read it as MP4 only, never as a playlist.
     ...['-protocol_whitelist', 'file', '-f', 'mp4', path],
   ]);
   const { format, streams = [] }: ProbeOutput = JSON.parse(stdout);
   const video = streams.find((stream) => stream.codec_type === 'video');
+  // Phones film upright by turning the picture: what counts is how it is shown.
+  const rotation = video?.side_data_list?.find((data) => data.rotation !== undefined)?.rotation ?? 0;
+  const [width = 0, height = 0] =
+    rotation % 180 === 0 ? [video?.width, video?.height] : [video?.height, video?.width];
   const media = {
     duration: Number(format?.duration),
     frameRate: readRate(video?.avg_frame_rate),
-    width: video?.width ?? 0,
-    height: video?.height ?? 0,
+    width,
+    height,
     hasAudio: streams.some((stream) => stream.codec_type === 'audio'),
   };
   if (!(media.duration > 0 && media.frameRate > 0)) throw new Error(`No video in ${path}`);

@@ -46,7 +46,7 @@ test('a waiting download says so, then starts on its own', async () => {
   let project: Project = projectWith({ status: 'waiting' });
   fakeServer({ 'GET /api/projects/p1': () => project });
   render(<App />);
-  expect(await screen.findByText('Waiting for another download to end…')).toBeVisible();
+  expect(await screen.findByText('Waiting for another video to be ready…')).toBeVisible();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
 
   project = projectWith({ status: 'downloading', progress: 0.1 });
@@ -78,7 +78,7 @@ test.each<SourceCopy>([{ status: 'waiting' }, { status: 'downloading', progress:
     expect(await screen.findByText('The download was cancelled.')).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Retry the download' }));
-    expect(await screen.findByText('Waiting for another download to end…')).toBeVisible();
+    expect(await screen.findByText('Waiting for another video to be ready…')).toBeVisible();
   },
 );
 
@@ -124,4 +124,26 @@ test('a Project that does not exist says so and leads home', async () => {
   await userEvent.click(screen.getByRole('link', { name: 'youcrop' }));
 
   expect(screen.getByLabelText('Video link')).toBeVisible();
+});
+
+test('an uploaded video is prepared, not downloaded', async () => {
+  const uploaded = (copy: SourceCopy): Project => {
+    const project = projectWith(copy);
+    return { ...project, source: { ...project.source, link: null, quality: null } };
+  };
+  let project = uploaded({ status: 'downloading', progress: 0.42 });
+  fakeServer({
+    'GET /api/projects/p1': () => project,
+    'POST /api/projects/p1/download/cancel': () => {
+      project = uploaded({ status: 'cancelled' });
+      return project;
+    },
+  });
+  render(<App />);
+  expect(await screen.findByText('Preparing the video: 42%')).toBeVisible();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel the preparation' }));
+
+  expect(await screen.findByText('The preparation was cancelled.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Retry the preparation' })).toBeVisible();
 });

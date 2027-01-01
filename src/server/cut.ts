@@ -4,7 +4,7 @@ import { timeOf } from '../shared/frames.ts';
 import type { Media } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
 import { sum } from '../shared/sum.ts';
-import { runProgram } from './run-program.ts';
+import { runFfmpeg } from './run-ffmpeg.ts';
 
 /**
  * How to write one kind of file. The Segments are first cut into pieces,
@@ -256,6 +256,12 @@ function isKept(segments: readonly Segment[]): string {
 
 const SAMPLE_RATE = 48_000;
 
+/** Mono goes to both sides as it is: ffmpeg's own way to stereo makes it quieter. */
+export const TO_STEREO = 'aformat=channel_layouts=stereo|mono,aeval=val(0)|val(1):c=stereo';
+
+/** Videos that play everywhere have even sizes. */
+export const EVEN_SIZE = 'crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0';
+
 /**
  * Cuts the sound of each Segment to the sample and joins them. Always in
  * stereo: at this bit rate the AAC encoder of ffmpeg 9.1 never ends on some
@@ -278,8 +284,7 @@ function soundGraph({ segments, framesBefore }: Piece, media: Media): string[] {
     [
       // Fills holes with silence, and starts exactly where the pictures do.
       `[0:a:0]aresample=${SAMPLE_RATE}:async=1:first_pts=${origin}`,
-      // Mono goes to both sides as it is: ffmpeg's own way to stereo makes it quieter.
-      'aformat=channel_layouts=stereo|mono,aeval=val(0)|val(1):c=stereo',
+      TO_STEREO,
       'aformat=sample_fmts=s16:channel_layouts=stereo',
       // Silence for as long as the pictures outlast the sound.
       'apad',
@@ -306,23 +311,4 @@ function asFraction(rate: number): [number, number] {
     rest = 1 / (rest - whole);
   }
   return [n1, d1];
-}
-
-async function runFfmpeg(
-  { ffmpegPath, signal }: CutRequest,
-  args: string[],
-  onTime: (seconds: number) => void,
-): Promise<void> {
-  const { exitCode, stderr } = await runProgram(
-    ffmpegPath,
-    ['-v', 'error', '-nostdin', '-y', '-progress', 'pipe:1', ...args],
-    {
-      signal,
-      onLine: (line) => {
-        const microseconds = /^out_time_us=(\d+)$/.exec(line)?.[1];
-        if (microseconds !== undefined) onTime(Number(microseconds) / 1e6);
-      },
-    },
-  );
-  if (exitCode !== 0) throw new Error(stderr.trim() || `ffmpeg ended with ${exitCode}`);
 }

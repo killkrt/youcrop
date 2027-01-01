@@ -2,15 +2,14 @@ import { join } from 'node:path';
 import type { ExportType, GifSize } from '../shared/exports.ts';
 import { timeOf } from '../shared/frames.ts';
 import { GIF_WIDTHS, gifFrameStep } from '../shared/gif.ts';
-import type { ExportFormat } from './cut.ts';
+import { EVEN_SIZE, type ExportFormat } from './cut.ts';
 
 const MP4: ExportFormat = {
   extension: 'mp4',
   // The pixel format is the only one that plays everywhere.
   pictures: {
     frameStep: 1,
-    // Videos that play everywhere have even sizes.
-    filter: 'crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0',
+    filter: EVEN_SIZE,
     args: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'],
   },
   hasSound: true,

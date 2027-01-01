@@ -4,6 +4,7 @@ import type { Jobs, JobState } from './jobs.ts';
 import { makeThumbnail, PLAYABLE_CODEC, probeMp4 } from './media.ts';
 import type { ProjectStore, StoredProject, StoredSource } from './project-store.ts';
 import { cancelJob, retryJob, runRecorded, type StoredJob } from './stored-job.ts';
+import { prepareUpload } from './uploaded-video.ts';
 import type { WorkDirs } from './work-dirs.ts';
 
 export interface SourceDownloadsOptions {
@@ -16,7 +17,7 @@ export interface SourceDownloadsOptions {
   workDirs: WorkDirs;
 }
 
-/** The jobs that bring a Project's Source to the server. */
+/** The jobs that make a Project's Source copy, from its link or from the file that the user uploaded. */
 export class SourceDownloads {
   readonly #options: SourceDownloadsOptions;
 
@@ -31,7 +32,16 @@ export class SourceDownloads {
       runRecorded(this.#job(id), signal, () =>
         workDirs.use(async (workDir) => {
           const { link, quality } = source;
-          const file = await downloader.download({ link, quality, workDir, signal, onProgress });
+          const job = { workDir, signal, onProgress };
+          const file =
+            link === null
+              ? await prepareUpload({
+                  ...job,
+                  ffmpegPath,
+                  ffprobePath,
+                  file: projects.uploadedFile(id),
+                })
+              : await downloader.download({ ...job, link, quality });
           const { media, videoCodec } = await probeMp4(ffprobePath, file);
           if (!PLAYABLE_CODEC.test(videoCodec)) {
             throw new DownloadError(
@@ -51,7 +61,7 @@ export class SourceDownloads {
     return retryJob(this.#job(id), {
       isDone: ({ media }) => media !== null,
       done: 'The Source is already here',
-      inQueue: 'The download is already running or waiting',
+      inQueue: 'The Source is already on its way',
       start: (project) => this.start(project),
     });
   }
@@ -90,7 +100,8 @@ export class SourceDownloads {
     if (job !== undefined) return { status: 'downloading', progress: job.progress };
     if (source.cancelled) return { status: 'cancelled' };
     // Neither done, nor in the queue, nor failed: the server stopped in the meantime.
-    return { status: 'failed', message: source.error ?? 'The download was interrupted' };
+    const work = source.link === null ? 'preparation' : 'download';
+    return { status: 'failed', message: source.error ?? `The ${work} was interrupted` };
   }
 
   #job(id: string): StoredJob<StoredSource> {

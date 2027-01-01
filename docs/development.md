@@ -146,9 +146,22 @@ An MP3 encoder adds some silence before and after the sound. The file says how m
 | Cartoon | 10 MB | 19 MB |
 | Recording of a screen | 1.6 MB | 23 MB |
 
+## Uploaded files
+
+The user can upload a file instead of pasting a link: `POST /api/projects/upload?name=<file name>`, with the file as the body.
+
+- The file goes to the disk as it arrives, so its size does not matter to the memory. youcrop sets no limit, but a proxy in front of it may have one.
+- The upload belongs to the page: leaving it stops the upload, and nothing is kept (`src/web/VideoUpload.tsx`). The Project is created once the whole file is there and is known to be a video (`src/server/uploads.ts`).
+- Then a job in the queue of the downloads makes the Source copy (`src/server/uploaded-video.ts`). H.264 and VP9 pictures that browsers play, and AAC sound, are copied without loss. Anything else is encoded again, as H.264 and AAC at the same size.
+- AVI, WMV, MPEG and Ogg files are always encoded again: they do not give every frame an exact time.
+- Only the first picture track and the first sound track are kept.
+- An HDR video becomes 8-bit H.264 that is still marked as HDR: its colours are not converted.
+- The uploaded file stays in the Project until the Source copy is there, so a retry does not need another upload. It goes away right after.
+- In the data file, such a Source has `null` as its link and quality.
+
 ## Jobs
 
-A download and an Export are jobs (`src/server/jobs.ts`). A `Jobs` is a queue that runs one job at a time, in order of arrival. `app.ts` makes two, so one download and one Export can run together. Looking up a link is not a job and never waits. `src/server/stored-job.ts` holds the rules that both share: what is recorded, and when a job can be retried or cancelled.
+Making a Source copy and an Export are jobs (`src/server/jobs.ts`). A `Jobs` is a queue that runs one job at a time, in order of arrival. `app.ts` makes two, one for the Sources, downloaded or uploaded, and one for the Exports: one of each can run together. Looking up a link is not a job and never waits. `src/server/stored-job.ts` holds the rules that both share: what is recorded, and when a job can be retried or cancelled.
 
 - Jobs live in memory and go on when the page closes. Each one records its result in the Project's data file.
 - The data file never says that a job is waiting or running. After a restart, clean or not, an Export or a download with no result is therefore shown as failed, and can be retried. Nothing restarts on its own.
@@ -163,11 +176,12 @@ A download and an Export are jobs (`src/server/jobs.ts`). A `Jobs` is a queue th
 | Path | Content |
 | --- | --- |
 | `projects/<id>/project.json` | The Project's data |
-| `projects/<id>/source.mp4` | The Source copy, there only once its download has ended |
+| `projects/<id>/source.mp4` | The Source copy, there only once it is complete |
+| `projects/<id>/upload` | The file that the user uploaded, there only until the Source copy is |
 | `projects/<id>/exports/<export id>.mp4`, `.mp3` or `.gif` | A finished Export, there only once it is complete |
 | `projects/<id>/thumbnail.jpg` | A frame of the Source copy, for the list of Projects; missing when it could not be made |
 | `.youcrop-yt-dlp/<channel>` | The updated yt-dlp program, kept for the next start. Safe to delete while the server is stopped |
-| `.youcrop-tmp/` | Partial downloads and other temporary files, emptied when the server starts |
+| `.youcrop-tmp/` | Partial downloads and uploads, and other temporary files, emptied when the server starts |
 
 Nothing is written outside this folder, not even temporary files. yt-dlp also unpacks itself there while it runs, so the folder must not be on a disk mounted with `noexec`. Run only one server on a data folder.
 

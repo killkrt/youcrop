@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { Media, Project, SourceCopy } from '../shared/project.ts';
 import type { Segment } from '../shared/segments.ts';
@@ -19,6 +19,47 @@ export function fakeServer(answers: Record<string, Answer>): void {
     const result = await (typeof answer === 'function' ? answer(body) : answer);
     return result instanceof Response ? result : Response.json(result);
   });
+}
+
+/** Stands in for the server while a file is uploaded: the test decides how it goes. */
+export function fakeUpload() {
+  const uploads: FakeRequest[] = [];
+  class FakeRequest {
+    upload: { onprogress?: (event: { loaded: number; total: number }) => void } = {};
+    onload?: () => void;
+    onerror?: () => void;
+    onabort?: () => void;
+    status = 0;
+    responseText = '';
+    url = '';
+    sent: unknown;
+    aborted = false;
+    open(method: string, url: string) {
+      this.url = `${method} ${url}`;
+    }
+    setRequestHeader() {}
+    send(body: unknown) {
+      this.sent = body;
+      uploads.push(this);
+    }
+    abort() {
+      this.aborted = true;
+      this.onabort?.();
+    }
+  }
+  vi.stubGlobal('XMLHttpRequest', FakeRequest);
+  const latest = () => uploads.at(-1)!;
+  return {
+    latest,
+    progress: (share: number) =>
+      act(() => latest().upload.onprogress?.({ loaded: share * 1000, total: 1000 })),
+    answer: (status: number, body: string) =>
+      act(async () => {
+        Object.assign(latest(), { status, responseText: body });
+        latest().onload?.();
+      }),
+    cutOff: () => act(async () => latest().onerror?.()),
+  };
 }
 
 /** An error as the server sends it. */
