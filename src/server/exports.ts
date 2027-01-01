@@ -18,6 +18,7 @@ const body = {
   properties: {
     type: { enum: ['video', 'audio', 'gif'] },
     gifSize: { enum: ['small', 'medium', 'large'] },
+    videoQuality: { enum: ['original', 'light', 'whatsapp'] },
     segments: segmentsSchema,
   },
   if: { properties: { type: { const: 'gif' } } },

@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import type { Export, ExportState, NewExport } from '../shared/exports.ts';
+import { timeOf } from '../shared/frames.ts';
+import { sum } from '../shared/sum.ts';
+import { LONGEST_WHATSAPP_SECONDS } from '../shared/video-quality.ts';
 import { cutTogether } from './cut.ts';
 import { formatOf } from './formats.ts';
 import { HttpError } from './http-error.ts';
@@ -44,11 +47,13 @@ export class ExportJobs {
   }
 
   /** Adds an Export of these Segments to the Project and starts making it, or puts it in the queue. */
-  async create(projectId: string, { type, gifSize, segments }: NewExport): Promise<Export> {
+  async create(projectId: string, newExport: NewExport): Promise<Export> {
+    const { type, gifSize, videoQuality = 'original', segments } = newExport;
     const added: StoredExport = {
       id: randomUUID(),
       type,
       ...(type === 'gif' && { gifSize }),
+      ...(type === 'video' && { videoQuality }),
       createdAt: new Date().toISOString(),
       segments,
       file: null,
@@ -59,6 +64,14 @@ export class ExportJobs {
       if (segments.length === 0) throw new HttpError(400, 'There are no Segments to export');
       if (type === 'audio' && project.source.media?.hasAudio === false) {
         throw new HttpError(400, 'This Source has no sound, so it cannot be exported as audio');
+      }
+      const { media } = project.source;
+      if (added.videoQuality === 'whatsapp' && media !== null) {
+        const seconds = timeOf(media, sum(segments.map(({ start, end }) => end - start)));
+        if (seconds > LONGEST_WHATSAPP_SECONDS) {
+          const minutes = LONGEST_WHATSAPP_SECONDS / 60;
+          throw new HttpError(400, `A video for WhatsApp can last ${minutes} minutes at most`);
+        }
       }
       return { ...project, exports: [...project.exports, added] };
     });
@@ -163,9 +176,11 @@ export class ExportJobs {
     before?: ReadonlyMap<string, JobState>,
   ): Export {
     const { id, type, gifSize, createdAt, segments } = stored;
+    const videoQuality = type === 'video' ? (stored.videoQuality ?? 'original') : undefined;
     const key = jobKey(projectId, id);
     const job = this.#options.jobs.get(key) ?? before?.get(key);
-    return { id, type, gifSize, createdAt, segments, state: stateOf(stored, job) };
+    const state = stateOf(stored, job);
+    return { id, type, gifSize, videoQuality, createdAt, segments, state };
   }
 }
 
